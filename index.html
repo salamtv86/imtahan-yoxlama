@@ -242,6 +242,17 @@ const PRESETS = {
   buraxilis9: { label: 'Buraxılış imtahanı, 81 tapşırıq (xarici dil: İngilis və ya Rus)', name: 'Buraxılış imtahanı', penalty: false, clampZero: false, essayMax: 5, fl: FLN, wb: { on: true, w: [3, 3, 5], e: 12 },
     subjects: [{ name: FLT, pat: 'C3 T C16 T C3 T E', from: 1 }, { name: 'Azərbaycan dili', pat: 'C15 W5 C5 W5', from: 27 }, { name: 'Riyaziyyat', pat: 'C13 K5 W7', from: 57 }] }
 };
+/* DİM-2023, qəbul imtahanının II mərhələsi (blok): ixtisas qrupları, fənlər və çəki əmsalları (Ballarin-hesablanmasi-2023.pdf, səh. 187).
+   Hər qrupda 3 fənn var, əmsalların cəmi 4-dür (maksimum 400 bal). Fənlərin sırası kitabçadakı sıradır. */
+const FENNLER = ['Riyaziyyat', 'Fizika', 'Kimya', 'İnformatika', 'Biologiya', 'Coğrafiya', 'Tarix', 'Azərbaycan dili', 'Ədəbiyyat'];
+const QRUPLAR = [
+  { id: 'I-RK', label: 'I qrup, RK altqrupu', subs: [['Riyaziyyat', 1.5], ['Fizika', 1.5], ['Kimya', 1]] },
+  { id: 'I-Ri', label: 'I qrup, Rİ altqrupu', subs: [['Riyaziyyat', 1.5], ['Fizika', 1.5], ['İnformatika', 1]] },
+  { id: 'II', label: 'II qrup', subs: [['Riyaziyyat', 1.5], ['Coğrafiya', 1.5], ['Tarix', 1]] },
+  { id: 'III-DT', label: 'III qrup, DT altqrupu', subs: [['Azərbaycan dili', 1.5], ['Tarix', 1.5], ['Ədəbiyyat', 1]] },
+  { id: 'III-TC', label: 'III qrup, TC altqrupu', subs: [['Azərbaycan dili', 1.5], ['Tarix', 1.5], ['Coğrafiya', 1]] },
+  { id: 'IV', label: 'IV qrup', subs: [['Biologiya', 1.5], ['Kimya', 1.5], ['Fizika', 1]] }
+];
 /* Fənnin tapşırıq sırası: C = qapalı, K = kodlaşdırılan açıq, W = yazılı açıq, T = doğru/yanlış tapşırığı (4 bənd), E = esse; məs.: «C15 W5 C5 W5».
    Nömrələr kitabçadakı sıra ilə verilir (doğru/yanlış tapşırığı bir nömrə tutur, bəndləri 4.1, 4.2, ... kimi göstərilir). */
 function parsePat(src, from, dim) {
@@ -1711,7 +1722,7 @@ function buildPdf(imgs) {
 }
 
 G.OMR = {
-  PW, PH, NS, NC, NK, NW, IDD, CCOLS, NSYM, MAXRAW, MAXC, MAXK, MAXW, MAXE, MAXROWS, TFN, TFL, NB, ADJ_VALS, adjOk, WVALS, PRESETS, LETTERS, SYM, SYMLBL, CORN, ANCHORS, T_MARK, T_WEAK,
+  PW, PH, NS, NC, NK, NW, IDD, CCOLS, NSYM, MAXRAW, MAXC, MAXK, MAXW, MAXE, MAXROWS, TFN, TFL, NB, ADJ_VALS, adjOk, WVALS, PRESETS, FENNLER, QRUPLAR, LETTERS, SYM, SYMLBL, CORN, ANCHORS, T_MARK, T_WEAK,
   FLN, FLT, FLX, WBN, WB, CODE_W, AZL, SYMD, DIMCELLS, DIM, dimWriteSubs, nameFrom, defaultCfg, normalizeCfg, emptyKey, fitKey, effKey, sigOf, pageCount, totalPages, writePlan, writePageCount, writeItems, parsePat, teacherBlock, scoreBlock2, WSLBL, buildPages, renderPage, readSheet, locate, rectify, loadGray,
   measureDbg, debugComps, normCode, parseClosedKey, closedKeyToStr, parseTfKey, tfKeyToStr, tfPoints, scoreStudent, r1,
   buildXlsx, buildPdf, zipStore, crc32, range
@@ -2255,6 +2266,21 @@ function viewSetup() {
   const multiS = h('select', { onchange: e => { c.multi = e.target.value; save(); } },
     h('option', { value: 'wrong', selected: c.multi === 'wrong' }, 'Yanlış cavab sayılsın'), h('option', { value: 'blank', selected: c.multi === 'blank' }, 'Boş sayılsın'));
   const clampC = h('input', { type: 'checkbox', checked: c.clampZero, onchange: e => { c.clampZero = e.target.checked; save(); renderAll(); } });
+  // DİM-2023 blok: ixtisas qrupu (fənlər + çəki əmsalları) və hər fənn üçün siyahıdan seçim; buraxılış quruluşlarında yoxdur
+  const grpOn = !c.fl.on && c.preset !== 'buraxilis' && c.preset !== 'buraxilis9';
+  const cf = x => String(x).replace('.', ',');
+  const curGrp = grpOn ? O.QRUPLAR.find(g => g.subs.every((x, i) => c.subjects[i].name === x[0] && Math.abs(c.subjects[i].coef - x[1]) < 1e-9)) : null;
+  const grpS = h('select', { class: 'grpsel', onchange: e => {
+    const g = O.QRUPLAR.find(x => x.id === e.target.value); if (!g) return;
+    g.subs.forEach((x, i) => { c.subjects[i].name = x[0]; c.subjects[i].coef = x[1]; });
+    save(); renderAll();
+  } },
+    h('option', { value: '', selected: !curGrp }, 'Qrupu seçin…'),
+    O.QRUPLAR.map(g => h('option', { value: g.id, selected: curGrp === g }, g.label + ': ' + g.subs.map(x => x[0] + ' (' + cf(x[1]) + ')').join(', '))));
+  const fennS = i => h('div', { style: { flex: '0 1 170px' } }, h('label', { class: 'f' }, 'Siyahıdan seç'),
+    h('select', { class: 'fennsel', onchange: e => { const v = e.target.value; if (!v) return; c.subjects[i].name = v; save(); renderAll(); } },
+      h('option', { value: '' }, 'Fənn seçin…'),
+      O.FENNLER.map(f => h('option', { value: f, selected: c.subjects[i].name === f }, f))));
   const subjRows = c.subjects.map((s, i) => h('div', { class: 'row', style: { marginBottom: '8px' } },
     i === 0 && c.fl.on
       ? h('div', { style: { flex: '1 1 260px' } }, h('label', { class: 'f' }, '1-ci fənn: xarici dil (şagird vərəqdə seçir). Seçimlərin adı'),
@@ -2263,6 +2289,7 @@ function viewSetup() {
             oninput: e => { c.fl.n[k] = e.target.value.replace(/\s+/g, ' ').trim() || O.FLN[k]; save(); } }))))
       : h('div', { style: { flex: '1 1 220px' } }, h('label', { class: 'f' }, (i + 1) + (i === 2 ? '-cü' : '-ci') + ' fənnin adı'),
         h('input', { type: 'text', value: s.name, oninput: e => { s.name = e.target.value || ('Fənn ' + (i + 1)); save(); } })),
+    grpOn ? fennS(i) : null,
     h('div', { style: { width: '130px' } }, h('label', { class: 'f' }, 'Əmsal (1 və ya 1,5)'),
       h('input', { type: 'text', inputmode: 'decimal', value: String(s.coef).replace('.', ','), autocomplete: 'off', oninput: e => { const v = parseFloat(String(e.target.value).replace(',', '.')); s.coef = v > 0 ? v : 1; save(); } }))));
   root.append(h('div', { class: 'card' },
@@ -2271,6 +2298,8 @@ function viewSetup() {
       h('div', {}, h('label', { class: 'f' }, 'İmtahanın adı (vərəqin başlığında çıxır)'), nameI),
       h('div', {}, h('label', { class: 'f' }, 'Qapalı sualın cavab variantları'), isDim() ? h('div', { class: 'small muted', style: { paddingTop: '8px' } }, '5 variant (A, B, C, D, E): DİM kartında belədir') : optS)),
     h('p', { class: 'small muted', style: { margin: '6px 0 12px' } }, 'Variant sayını, fənn adlarını və ya quruluşu dəyişdikdən sonra cavab vərəqini yenidən çap edin.'),
+    grpOn ? h('div', { style: { marginBottom: '12px' } }, h('label', { class: 'f' }, 'İxtisas qrupu (DİM 2023)'), grpS,
+      h('div', { class: 'small muted', style: { marginTop: '4px' } }, 'Qrupu seçəndə fənlər və çəki əmsalları avtomatik yazılır (cəmi 400 bal). Aşağıda hər fənni ayrıca dəyişə bilərsiniz.')) : null,
     subjRows,
     h('div', { class: 'grid2', style: { marginTop: '6px' } },
       h('div', {}, h('label', { class: 'f' }, 'Qapalı sualda 2 və daha çox dairə işarələnibsə'), multiS),

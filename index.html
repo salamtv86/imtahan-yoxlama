@@ -1853,9 +1853,10 @@ async function importProjectFile(f, ask) {
   try {
     if (!j || typeof j !== 'object') throw new Error('format');
     const hasData = state.scans.length || Object.keys(state.manual).length || Object.keys(state.essay).length || Object.keys(state.names).length;
-    if (ask && Array.isArray(j.scans) && hasData && !(await askConfirm('Bu cihazdakı oxunmuş vərəqlər və ballar faylın məzmunu ilə əvəz olunacaq. Davam edək?', 'Bəli, əvəz et'))) return;
+    if (ask && Array.isArray(j.scans) && hasData && !(await askConfirm('Bu cihazdakı oxunmuş vərəqlər və ballar faylın məzmunu ilə əvəz olunacaq.' + (ortaqOn() ? ' Ortaq baza açıqdır: bu dəyişiklik digər kompüterlərə də keçəcək.' : '') + ' Davam edək?', 'Bəli, əvəz et'))) return;
     const ncfg = O.normalizeCfg(j.cfg || j);
     const same = O.sigOf(ncfg) === O.sigOf(state.cfg);
+    ortaqAllowDel();
     state.cfg = ncfg; fitAllKeys();
     if (j.scans) { state.scans = j.scans; normScans(); state.manual = cleanManual(j.manual, j.manualV); state.essay = cleanEssay(j.essay); state.adj = cleanAdj(j.adj); state.names = cleanNames(j.names); markDuplicates(); }
     else if (!same) { state.scans = []; state.manual = {}; state.essay = {}; state.adj = {}; }
@@ -1886,6 +1887,7 @@ function saveNow() {
   savePending = false;
   try { localStorage.setItem(LS_KEY, JSON.stringify({ cfg: state.cfg, scans: state.scans, manual: state.manual, manualV: 2, essay: state.essay, adj: state.adj, names: state.names, keyVariant: state.keyVariant })); } catch (e) { }
   if (typeof canliPing === 'function') canliPing();
+  if (typeof ortaqPing === 'function') ortaqPing();
 }
 const saveLater = debounce(saveNow, 400);
 function save() { savePending = true; saveLater(); }
@@ -2138,7 +2140,7 @@ function markDuplicates() {
   }
   for (const g of groups.values()) {
     if (g.length < 2) continue;
-    g.sort((x, y) => y.ts - x.ts);
+    g.sort((x, y) => (y.ts - x.ts) || (x.sk < y.sk ? -1 : x.sk > y.sk ? 1 : 0));          // eyni vaxtda: kompüterlərdə eyni seçim (sk ortaq bazada eynidir)
     for (let i = 1; i < g.length; i++) g[i].dup = true;
     const s0 = scanSig(g[0]);
     if (g.some(x => scanSig(x) !== s0)) g.forEach(x => { x.conflict = true; });
@@ -2201,6 +2203,7 @@ function structText(c) {
 }
 function fitAllKeys() { const c = state.cfg; for (const v of Object.keys(c.keys)) c.keys[v] = O.fitKey(c.keys[v], c); }
 function clearScanData() {
+  ortaqAllowDel();
   state.scans = []; state.manual = {}; state.essay = {}; state.adj = {}; skipW = [];
   for (const u of thumbs.values()) { try { URL.revokeObjectURL(u); } catch (e) { } }
   thumbs.clear(); IDB.clear();
@@ -2213,7 +2216,7 @@ async function changeStructure(mut) {
   const n2 = O.normalizeCfg(next);
   const hasData = state.scans.length > 0 || Object.keys(state.manual).length > 0 || Object.keys(state.essay).length > 0 || Object.keys(state.adj).length > 0;
   if (O.sigOf(n2) !== before && hasData) {
-    if (!(await askConfirm('İmtahan quruluşu dəyişəndə oxunmuş vərəqlər, əl ilə daxil edilmiş yazılı və esse ballar və sual üzrə bal düzəlişləri silinəcək (onlar köhnə quruluşa uyğundur). Əvvəlcə Excel və .json ehtiyatını yüklədiyinizdən əmin olun.', 'Bəli, quruluşu dəyiş'))) { renderAll(); return false; }
+    if (!(await askConfirm('İmtahan quruluşu dəyişəndə oxunmuş vərəqlər, əl ilə daxil edilmiş yazılı və esse ballar və sual üzrə bal düzəlişləri silinəcək (onlar köhnə quruluşa uyğundur). Əvvəlcə Excel və .json ehtiyatını yüklədiyinizdən əmin olun.' + (ortaqOn() ? ' Ortaq baza açıqdır: bu dəyişiklik bütün qoşulmuş kompüterlərdə də tətbiq olunacaq (onların vərəqləri də silinəcək).' : ''), 'Bəli, quruluşu dəyiş'))) { renderAll(); return false; }
     clearScanData();
   }
   state.cfg = n2; fitAllKeys();
@@ -2450,10 +2453,11 @@ function viewSetup() {
     linkBox,
     h('div', { class: 'row', style: { marginTop: '14px' } },
       h('button', { class: 'btn danger', onclick: async () => {
-        if (await askConfirm('Oxunmuş bütün vərəqlər' + (Object.keys(state.names).length ? ', yazdığınız ad-soyadlar' : '') + ' və ' + (eTotal() ? 'yazılı və esse' : 'yazılı') + ' ballar silinsin? Açar, fənn adları və şagird siyahısı qalacaq. (Əvvəlcə Excel və .json ehtiyatını yüklədiyinizdən əmin olun.)', 'Bəli, təmizlə')) {
+        if (await askConfirm('Oxunmuş bütün vərəqlər' + (Object.keys(state.names).length ? ', yazdığınız ad-soyadlar' : '') + ' və ' + (eTotal() ? 'yazılı və esse' : 'yazılı') + ' ballar silinsin? Açar, fənn adları və şagird siyahısı qalacaq. (Əvvəlcə Excel və .json ehtiyatını yüklədiyinizdən əmin olun.)' + (ortaqOn() ? ' Ortaq baza açıqdır: silinmə digər kompüterlərə də keçəcək.' : ''), 'Bəli, təmizlə')) {
           clearScanData(); state.names = {}; save(); renderAll(); toast('Yeni imtahan üçün təmizləndi');
         }
       } }, 'Yeni imtahan üçün təmizlə'))));
+  root.append(ortaqCard());
   return root;
 }
 const range = O.range;
@@ -2600,11 +2604,12 @@ function viewCheck() {
   root.append(h('div', { class: 'card' }, h('h2', {}, 'Doldurulmuş vərəqlər'), drop,
     h('p', { class: 'small muted', style: { margin: '10px 0 0' } }, 'Şəkil çəkərkən: vərəq düz stolda olsun, işıqlı yerdə, kölgə düşmədən; telefonu vərəqin üstündən düz tutun; vərəqin 4 küncündəki və kənarlardakı qara kvadratlar tam görünsün. ' + (isDim() ? 'Hər şagirdin kartı bir səhifədir: şəkil çəkərkən kartın 4 küncü və kənarlardakı qara kvadratlar tam görünsün.' : '1-ci və 2-ci səhifələri istənilən sırada yükləyə bilərsiniz: sayt onları şagird nömrəsinə görə birləşdirir.') + (wbPages() ? ' Yazı səhifələrini (' + wbRange() + ') çəkmək lazım deyil: səhvən yükləsəniz, sayt onları tanıyıb keçir.' : ''))));
   ui.check = { prog: h('div', { class: 'card hide' }), summary: h('div', { class: 'cards3' }), skip: h('div', {}), table: h('div', {}), };
+  root.append(ortaqLine());
   root.append(ui.check.prog, h('div', { class: 'card' }, h('h2', {}, 'Oxunan şəkillər'), ui.check.summary, ui.check.skip,
     h('p', { class: 'small muted', style: { margin: '8px 0 0' } }, 'Şagirdin soyadını, adını, ata adını və qrupunu «Bax / düzəlt» pəncərəsində yazın: nəticələrdə və Excel-də görünəcək.'),
     h('div', { class: 'row', style: { margin: '12px 0 8px' } },
       h('label', { class: 'row small', style: { gap: '6px' } }, h('input', { type: 'checkbox', checked: state.chk.problemOnly, onchange: e => { state.chk.problemOnly = e.target.checked; refreshCheck(); } }), 'Yalnız diqqət tələb edənlər'),
-      h('button', { class: 'btn sm danger', onclick: async () => { if (state.scans.length && await askConfirm('Bütün oxunmuş şəkillərin nəticələri silinsin?' + (Object.keys(state.manual).length || Object.keys(state.essay).length ? ' (Əl ilə daxil etdiyiniz yazılı' + (eTotal() ? ' və esse' : '') + ' ballar qalacaq.)' : '') + (Object.keys(state.names).length ? ' Yazdığınız ad-soyadlar da qalacaq.' : ''), 'Hamısını sil')) { state.scans = []; skipW = []; for (const u of thumbs.values()) { try { URL.revokeObjectURL(u); } catch (e) { } } thumbs.clear(); IDB.clear(); save(); refreshCheck(); } } }, 'Hamısını təmizlə')),
+      h('button', { class: 'btn sm danger', onclick: async () => { if (state.scans.length && await askConfirm('Bütün oxunmuş şəkillərin nəticələri silinsin?' + (Object.keys(state.manual).length || Object.keys(state.essay).length ? ' (Əl ilə daxil etdiyiniz yazılı' + (eTotal() ? ' və esse' : '') + ' ballar qalacaq.)' : '') + (Object.keys(state.names).length ? ' Yazdığınız ad-soyadlar da qalacaq.' : '') + (ortaqOn() ? ' Ortaq baza açıqdır: silinmə digər kompüterlərə də keçəcək.' : ''), 'Hamısını sil')) { ortaqAllowDel(); state.scans = []; skipW = []; for (const u of thumbs.values()) { try { URL.revokeObjectURL(u); } catch (e) { } } thumbs.clear(); IDB.clear(); save(); refreshCheck(); } } }, 'Hamısını təmizlə')),
     ui.check.table));
   return root;
 }
@@ -2630,7 +2635,8 @@ function refreshCheck() {
   for (const [n, l] of [[sc.length, 'şəkil'], [students, 'şagird'], [ok.filter(s => s.page === 1).length, '1-ci səhifə']].concat(hasCoded() && !isDim() ? [[ok.filter(s => s.page === 2).length, '2-ci səhifə']] : [], [[probs, 'diqqət tələb edir']]))
     U.summary.append(h('div', { class: 'kpi' }, h('b', {}, n), h('span', {}, l)));
   const rows = sc.slice().reverse().filter(s => { if (!state.chk.problemOnly) return true; const t = scanStatus(s); return t.cls === 'err' || t.cls === 'warn'; });
-  const tb = h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Fayl', 'Səhifə', 'Nömrə', 'Ad', 'Variant'].concat(flOn() ? ['Dil'] : [], ['Vəziyyət', 'Qeyd', '']).map(x => h('th', {}, x)))));
+  const multi = ortaqMulti();
+  const tb = h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Fayl', 'Səhifə', 'Nömrə', 'Ad', 'Variant'].concat(flOn() ? ['Dil'] : [], multi ? ['Kim oxuyub'] : [], ['Vəziyyət', 'Qeyd', '']).map(x => h('th', {}, x)))));
   const body = h('tbody');
   for (const s of rows.slice(0, 700)) {
     const t = scanStatus(s);
@@ -2638,6 +2644,7 @@ function refreshCheck() {
     body.append(h('tr', {},
       h('td', {}, s.file), h('td', {}, s.ok ? s.page : '—'), h('td', {}, s.id || '—'), h('td', { class: 'nmcell' }, s.ok && s.id ? studentName(s.id) : ''), h('td', {}, s.variant || '—'),
       flOn() ? h('td', {}, s.ok && s.page === 1 ? flName(s.lang) : '—') : null,
+      multi ? h('td', { class: 'who' }, ortaqWho(s)) : null,
       h('td', {}, h('span', { class: 'pill ' + t.cls }, t.t)),
       h('td', { style: { whiteSpace: 'normal', maxWidth: '460px', fontSize: '12.5px', color: '#5d6878' } }, note),
       h('td', {}, s.ok ? h('button', { class: 'btn sm', onclick: () => openEditor(s.uid) }, 'Bax / düzəlt') : null,
@@ -2657,15 +2664,15 @@ async function processFiles(files) {
   const added = [];
   for (const f of files) {
     prog.cur = f.name;
-    const uid = 's' + (++uidN);
+    const uid = 's' + (++uidN), tsNow = typeof ortaqNow === 'function' && ortaqOn() ? ortaqNow() : Date.now();      // ortaq bazada vaxt server saatına görədir: «sonuncu yüklənən» kompüter saatlarından asılı olmasın
     let rec;
     try {
       const img = await O.loadGray(f, 3000);
       const res = O.readSheet(img, state.cfg, { rectify: 3 });
-      if (!res.ok) rec = { uid, file: f.name, ts: Date.now(), ok: false, err: res.err, flags: [] };
+      if (!res.ok) rec = { uid, file: f.name, ts: tsNow, ok: false, err: res.err, flags: [] };
       else if (res.write) { rec = null; nWrite++; skipW.push(f.name); }      // yazı səhifəsi: oxunmur, siyahıya düşmür
       else {
-        rec = { uid, file: f.name, ts: Date.now(), ok: true, page: res.page, id: res.id, variant: res.variant,
+        rec = { uid, file: f.name, ts: tsNow, ok: true, page: res.page, id: res.id, variant: res.variant,
           closed: res.closed, tf: res.tf, written: res.written, cc: res.cc, scoresW: res.scoresW || null, scoresE: res.scoresE || null, flags: res.flags, scale: res.scale };
         if (res.page === 1) { rec.cc = res.dim ? res.cc : null; rec.lang = res.lang == null ? -1 : res.lang; if (res.dim) { rec.dim = true; rec.info = res.info || null; rec.names = res.names || null; } } else { rec.closed = null; rec.tf = null; rec.written = null; }
         if (res.rect) {
@@ -2676,11 +2683,12 @@ async function processFiles(files) {
         }
       }
     } catch (e) {
-      rec = { uid, file: f.name, ts: Date.now(), ok: false, err: 'Fayl oxunmadı (' + (e && e.message ? e.message : 'format dəstəklənmir') + '). iPhone-un HEIC şəkli varsa JPG kimi göndərin.', flags: [] };
+      rec = { uid, file: f.name, ts: tsNow, ok: false, err: 'Fayl oxunmadı (' + (e && e.message ? e.message : 'format dəstəklənmir') + '). iPhone-un HEIC şəkli varsa JPG kimi göndərin.', flags: [] };
     }
     if (rec) { state.scans.push(rec); added.push(rec); }
     prog.done++;
     markDuplicates();
+    if (prog.done % 8 === 0 && ortaqOn()) save();          // ortaq baza: oxuma gedərkən də digər kompüterə çatsın
     const now = performance.now();
     if (now - lastPaint > 350 || prog.done === prog.total) { lastPaint = now; if (state.tab === 'check') refreshCheck(); }
     await sleep(0);
@@ -2736,7 +2744,7 @@ function openEditor(uid) {
     IDB.get(uid).then(b => {
       if (!imgbox.isConnected) return;
       if (b) { const u = URL.createObjectURL(b); thumbs.set(uid, u); imgbox.innerHTML = ''; imgbox.append(h('img', { src: u, alt: 'vərəq' }), svg); }
-      else noImg.textContent = 'Şəkil bu cihazda saxlanmayıb. Redaktə yenə də mümkündür; şəkli görmək üçün onu yenidən yükləyin.';
+      else noImg.textContent = ortaqOn() ? 'Şəkil bu kompüterdə yoxdur: vərəqi digər kompüter oxuyub (şəkillər ortaq bazaya göndərilmir, onu həmin kompüterdə görə bilərsiniz). Redaktə yenə də mümkündür.' : 'Şəkil bu cihazda saxlanmayıb. Redaktə yenə də mümkündür; şəkli görmək üçün onu yenidən yükləyin.';
     });
   }
   imgbox.append(svg);
@@ -3199,7 +3207,7 @@ function openWritten() {
   } }, 'Tətbiq et') : null;
   const wipe = h('button', { class: 'btn danger sm', onclick: async () => {
     if (!Object.keys(state.manual).length && !Object.keys(state.essay).length) { toast('Əl ilə daxil edilmiş bal yoxdur'); return; }
-    if (await askConfirm('Əl ilə daxil edilmiş bütün ' + (tot && totE ? 'yazılı və esse ballar' : totE ? 'esse ballar' : 'yazılı ballar') + ' silinsin?' + (tot ? ' (Vərəqdəki dairələrdən oxunmuş ballar qalacaq.)' : ''), 'Bəli, sil')) { state.manual = {}; state.essay = {}; dirty = true; save(); build(); }
+    if (await askConfirm('Əl ilə daxil edilmiş bütün ' + (tot && totE ? 'yazılı və esse ballar' : totE ? 'esse ballar' : 'yazılı ballar') + ' silinsin?' + (tot ? ' (Vərəqdəki dairələrdən oxunmuş ballar qalacaq.)' : ''), 'Bəli, sil')) { ortaqAllowDel(); state.manual = {}; state.essay = {}; dirty = true; save(); build(); }
   } }, 'Əl ilə daxil edilənləri sil');
   const withW = c.subjects.filter(x => x.nW);
   root.append(h('div', { class: 'modal', style: { maxWidth: '760px' } },
@@ -3454,7 +3462,7 @@ function neticeCard(all0) {
    «Baxış linki»ndə yalnız kanal və şifrə açarı var (yazma nişanı yoxdur): baxan oxuya bilər, yaza bilməz. Server yalnız şifrəli mətn saxlayır; açarlar linkin # hissəsindədir, heç bir serverə getmir. */
 const CANLI_LS = 'blok_omr_canli_v1', CANLI_SRV = 2;
 const CANLI_DEB = 5000, CANLI_GAP = 15000, CANLI_BEAT = 240000, CANLI_POLL = 25000;      // dəyişiklikdən sonra gözləmə, iki göndərmə arası ən az, nəfəs (dəyişiklik olmasa da), baxışın yoxlama aralığı (ms)
-const CANLI_GS = "/* Canlı nəticələr serveri (Google Apps Script), versiya 2.\n   İmtahan yoxlama saytı nəticələri bura ŞİFRƏLİ göndərir, baxış linki olan cihaz oradan oxuyur.\n   Server heç nəyi oxuya bilmir: şifrə açarı yalnız linklərdədir. Google hesabınıza heç bir icazə tələb etmir. */\nvar CHUNK = 8000;          // bir parçanın uzunluğu (Script Properties dəyəri 9 KB-dan böyük ola bilməz)\nvar MAX_ONE = 330000;      // bir kanalın maksimum ölçüsü\nvar MAX_ALL = 440000;      // bütün kanalların cəmi (Script Properties ümumi həddi 500 KB)\nvar MAX_CH = 6;            // eyni anda saxlanan kanal sayı\nvar TTL = 45 * 86400000;   // 45 gün yenilənməyən kanal silinir\n\nfunction J_(o) {\n  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);\n}\nfunction sha_(s) {\n  var b = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8), o = '';\n  for (var i = 0; i < b.length; i++) o += ('0' + (b[i] & 255).toString(16)).slice(-2);\n  return o;\n}\nfunction okChan_(c) { return /^[0-9a-f]{24}$/.test(c); }\n\nfunction doGet(e) {\n  try {\n    var p = (e && e.parameter) || {}, a = String(p.a || '');\n    if (a === 'ping') return J_({ ok: 1, v: 2, now: Date.now() });\n    if (a === 'v' || a === 'g') return read_(a, String(p.c || ''));\n    return ContentService.createTextOutput('Canlı nəticələr serveri işləyir ✓').setMimeType(ContentService.MimeType.TEXT);\n  } catch (err) { return J_({ ok: 0, e: 'srv', m: String(err) }); }\n}\n\nfunction doPost(e) {\n  try {\n    var b = JSON.parse((e && e.postData && e.postData.contents) || '{}');\n    if (b.a === 'put') return put_(b);\n    if (b.a === 'del') return del_(b);\n    return J_({ ok: 0, e: 'bad' });\n  } catch (err) { return J_({ ok: 0, e: 'srv', m: String(err) }); }\n}\n\nfunction read_(a, c) {\n  if (!okChan_(c)) return J_({ ok: 0, e: 'bad' });\n  var P = PropertiesService.getScriptProperties(), now = Date.now();\n  if (a === 'v') {\n    var s = P.getProperty('m:' + c);\n    if (!s) return J_({ ok: 0, e: 'none', now: now });\n    var m = JSON.parse(s);\n    return J_({ ok: 1, ver: m.ver, ts: m.ts, n: m.len, now: now });\n  }\n  var all = P.getProperties(), s2 = all['m:' + c];\n  if (!s2) return J_({ ok: 0, e: 'none', now: now });\n  var m2 = JSON.parse(s2), parts = [];\n  for (var j = 0; j < m2.n; j++) {\n    var x = all['d:' + c + ':' + m2.ver + ':' + j];\n    if (x == null) return J_({ ok: 0, e: 'retry', now: now });\n    parts.push(x);\n  }\n  return J_({ ok: 1, ver: m2.ver, ts: m2.ts, d: parts.join(''), now: now });\n}\n\nfunction put_(b) {\n  var c = String(b.c || ''), w = String(b.w || ''), d = String(b.d || '');\n  if (!okChan_(c) || !/^[0-9a-f]{64}$/.test(w) || !/^[A-Za-z0-9+\\/=]+$/.test(d)) return J_({ ok: 0, e: 'bad' });\n  if (d.length > MAX_ONE) return J_({ ok: 0, e: 'big' });\n  var lock = LockService.getScriptLock();\n  if (!lock.tryLock(20000)) return J_({ ok: 0, e: 'busy' });\n  try {\n    var P = PropertiesService.getScriptProperties(), all = P.getProperties(), now = Date.now(), wh = sha_(w), mk = 'm:' + c;\n    var old = all[mk] ? JSON.parse(all[mk]) : null;\n    if (old && old.w !== wh) return J_({ ok: 0, e: 'auth' });\n    var ver = (old ? old.ver : 0) + 1, next = {}, k, i, j, others = [];\n    for (k in all) {\n      if (k.indexOf('m:') === 0 && k !== mk) {\n        var mm = JSON.parse(all[k]);\n        if (now - mm.ts <= TTL) others.push({ c: k.slice(2), m: mm });\n      }\n    }\n    others.sort(function (x, y) { return y.m.ts - x.m.ts; });     // ən yeni əvvəldə\n    var used = d.length + 300;\n    for (i = 0; i < others.length && i < MAX_CH - 1; i++) {\n      var o = others[i];\n      if (used + o.m.len + 300 > MAX_ALL) continue;\n      used += o.m.len + 300;\n      next['m:' + o.c] = JSON.stringify(o.m);\n      for (j = 0; j < o.m.n; j++) { var dk = 'd:' + o.c + ':' + o.m.ver + ':' + j; if (all[dk] != null) next[dk] = all[dk]; }\n    }\n    var n = Math.ceil(d.length / CHUNK);\n    for (j = 0; j < n; j++) next['d:' + c + ':' + ver + ':' + j] = d.substr(j * CHUNK, CHUNK);\n    next[mk] = JSON.stringify({ w: wh, ver: ver, ts: now, n: n, len: d.length });\n    P.setProperties(next, true);\n    return J_({ ok: 1, ver: ver, ts: now, now: now });\n  } finally { lock.releaseLock(); }\n}\n\nfunction del_(b) {\n  var c = String(b.c || ''), w = String(b.w || '');\n  if (!okChan_(c) || !/^[0-9a-f]{64}$/.test(w)) return J_({ ok: 0, e: 'bad' });\n  var lock = LockService.getScriptLock();\n  if (!lock.tryLock(20000)) return J_({ ok: 0, e: 'busy' });\n  try {\n    var P = PropertiesService.getScriptProperties(), all = P.getProperties(), mk = 'm:' + c;\n    if (!all[mk]) return J_({ ok: 1, gone: 1 });\n    if (JSON.parse(all[mk]).w !== sha_(w)) return J_({ ok: 0, e: 'auth' });\n    var next = {}, k, pre = 'd:' + c + ':';\n    var left = 0;\n    for (k in all) if (k !== mk && k.indexOf(pre) !== 0) { next[k] = all[k]; left++; }\n    if (left) P.setProperties(next, true); else P.deleteAllProperties();\n    return J_({ ok: 1, gone: 1 });\n  } finally { lock.releaseLock(); }\n}\n";                                                         // build.py Kod.gs mətnini bura qoyur
+const CANLI_GS = "/* Canlı nəticələr və ORTAQ BAZA serveri (Google Apps Script), versiya 3.\n   İmtahan yoxlama saytı nəticələri bura ŞİFRƏLİ göndərir; baxış linki olan cihaz oradan oxuyur, ortaq bazada isə bir neçə kompüter eyni kanalı oxuyub yazır.\n   Server heç nəyi oxuya bilmir: şifrə açarı yalnız linklərdədir. Google hesabınıza heç bir icazə tələb etmir.\n   Versiya 3: «put» sorğusunda isteğe bağlı «b» (əsas versiya) olur; kanalın cari versiyası b-dən fərqlidirsə, yazılmır və «conflict» qaytarılır\n   (iki kompüter eyni anda yazanda biri digərinin dəyişikliyini əzməsin). */\nvar CHUNK = 8000;          // bir parçanın uzunluğu (Script Properties dəyəri 9 KB-dan böyük ola bilməz)\nvar MAX_ONE = 330000;      // bir kanalın maksimum ölçüsü\nvar MAX_ALL = 440000;      // bütün kanalların cəmi (Script Properties ümumi həddi 500 KB)\nvar MAX_CH = 8;            // eyni anda saxlanan kanal sayı\nvar TTL = 45 * 86400000;   // 45 gün yenilənməyən kanal silinir\n\nfunction J_(o) {\n  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);\n}\nfunction sha_(s) {\n  var b = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, s, Utilities.Charset.UTF_8), o = '';\n  for (var i = 0; i < b.length; i++) o += ('0' + (b[i] & 255).toString(16)).slice(-2);\n  return o;\n}\nfunction okChan_(c) { return /^[0-9a-f]{24}$/.test(c); }\n\nfunction doGet(e) {\n  try {\n    var p = (e && e.parameter) || {}, a = String(p.a || '');\n    if (a === 'ping') return J_({ ok: 1, v: 3, now: Date.now() });\n    if (a === 'v' || a === 'g') return read_(a, String(p.c || ''));\n    return ContentService.createTextOutput('Canlı nəticələr serveri işləyir ✓').setMimeType(ContentService.MimeType.TEXT);\n  } catch (err) { return J_({ ok: 0, e: 'srv', m: String(err) }); }\n}\n\nfunction doPost(e) {\n  try {\n    var b = JSON.parse((e && e.postData && e.postData.contents) || '{}');\n    if (b.a === 'put') return put_(b);\n    if (b.a === 'del') return del_(b);\n    return J_({ ok: 0, e: 'bad' });\n  } catch (err) { return J_({ ok: 0, e: 'srv', m: String(err) }); }\n}\n\nfunction read_(a, c) {\n  if (!okChan_(c)) return J_({ ok: 0, e: 'bad' });\n  var P = PropertiesService.getScriptProperties(), now = Date.now();\n  if (a === 'v') {\n    var s = P.getProperty('m:' + c);\n    if (!s) return J_({ ok: 0, e: 'none', now: now });\n    var m = JSON.parse(s);\n    return J_({ ok: 1, ver: m.ver, ts: m.ts, n: m.len, now: now });\n  }\n  var all = P.getProperties(), s2 = all['m:' + c];\n  if (!s2) return J_({ ok: 0, e: 'none', now: now });\n  var m2 = JSON.parse(s2), parts = [];\n  for (var j = 0; j < m2.n; j++) {\n    var x = all['d:' + c + ':' + m2.ver + ':' + j];\n    if (x == null) return J_({ ok: 0, e: 'retry', now: now });\n    parts.push(x);\n  }\n  return J_({ ok: 1, ver: m2.ver, ts: m2.ts, d: parts.join(''), now: now });\n}\n\nfunction put_(b) {\n  var c = String(b.c || ''), w = String(b.w || ''), d = String(b.d || '');\n  if (!okChan_(c) || !/^[0-9a-f]{64}$/.test(w) || !/^[A-Za-z0-9+\\/=]+$/.test(d)) return J_({ ok: 0, e: 'bad' });\n  if (d.length > MAX_ONE) return J_({ ok: 0, e: 'big' });\n  var lock = LockService.getScriptLock();\n  if (!lock.tryLock(20000)) return J_({ ok: 0, e: 'busy' });\n  try {\n    var P = PropertiesService.getScriptProperties(), all = P.getProperties(), now = Date.now(), wh = sha_(w), mk = 'm:' + c;\n    var old = all[mk] ? JSON.parse(all[mk]) : null;\n    if (old && old.w !== wh) return J_({ ok: 0, e: 'auth' });\n    if (b.b !== undefined && b.b !== null) {                                   // əsas versiya verilibsə, kanal başqası tərəfindən dəyişdirilməyib\n      var base = Number(b.b);\n      if (!(base >= 0 && base === Math.floor(base))) return J_({ ok: 0, e: 'bad' });\n      if ((old ? old.ver : 0) !== base) return J_({ ok: 0, e: 'conflict', ver: old ? old.ver : 0, now: now });\n    }\n    var ver = (old ? old.ver : 0) + 1, next = {}, k, i, j, others = [];\n    for (k in all) {\n      if (k.indexOf('m:') === 0 && k !== mk) {\n        var mm = JSON.parse(all[k]);\n        if (now - mm.ts <= TTL) others.push({ c: k.slice(2), m: mm });\n      }\n    }\n    others.sort(function (x, y) { return y.m.ts - x.m.ts; });     // ən yeni əvvəldə\n    var used = d.length + 300;\n    for (i = 0; i < others.length && i < MAX_CH - 1; i++) {\n      var o = others[i];\n      if (used + o.m.len + 300 > MAX_ALL) continue;\n      used += o.m.len + 300;\n      next['m:' + o.c] = JSON.stringify(o.m);\n      for (j = 0; j < o.m.n; j++) { var dk = 'd:' + o.c + ':' + o.m.ver + ':' + j; if (all[dk] != null) next[dk] = all[dk]; }\n    }\n    var n = Math.ceil(d.length / CHUNK);\n    for (j = 0; j < n; j++) next['d:' + c + ':' + ver + ':' + j] = d.substr(j * CHUNK, CHUNK);\n    next[mk] = JSON.stringify({ w: wh, ver: ver, ts: now, n: n, len: d.length });\n    P.setProperties(next, true);\n    return J_({ ok: 1, ver: ver, ts: now, now: now });\n  } finally { lock.releaseLock(); }\n}\n\nfunction del_(b) {\n  var c = String(b.c || ''), w = String(b.w || '');\n  if (!okChan_(c) || !/^[0-9a-f]{64}$/.test(w)) return J_({ ok: 0, e: 'bad' });\n  var lock = LockService.getScriptLock();\n  if (!lock.tryLock(20000)) return J_({ ok: 0, e: 'busy' });\n  try {\n    var P = PropertiesService.getScriptProperties(), all = P.getProperties(), mk = 'm:' + c;\n    if (!all[mk]) return J_({ ok: 1, gone: 1 });\n    if (JSON.parse(all[mk]).w !== sha_(w)) return J_({ ok: 0, e: 'auth' });\n    var next = {}, k, pre = 'd:' + c + ':';\n    var left = 0;\n    for (k in all) if (k !== mk && k.indexOf(pre) !== 0) { next[k] = all[k]; left++; }\n    if (left) P.setProperties(next, true); else P.deleteAllProperties();\n    return J_({ ok: 1, gone: 1 });\n  } finally { lock.releaseLock(); }\n}\n";                                                         // build.py Kod.gs mətnini bura qoyur
 const canliEnc = new TextEncoder(), canliDec = new TextDecoder();
 const canliUi = { viewer: false, busy: false, dirty: false, timer: null, due: 0, last: 0, sig: '', n: 0, kb: 0, err: '', fail: 0, retryAt: 0, empty: false, paint: null };
 const canliHex = u8 => Array.from(u8, b => (b < 16 ? '0' : '') + b.toString(16)).join('');
@@ -3893,6 +3901,535 @@ function canliInit() {
   if (canliLoad().on) { canliUi.dirty = true; canliSchedule(3000); }
 }
 
+/* =====================  ORTAQ BAZA: iki və daha çox kompüter eyni nəticələr bazasında  =====================
+   Hər kompüter öz dəyişikliklərini (oxunmuş vərəqlər, yazılı/esse ballar, düzəlişlər, ad-soyadlar, imtahan quruluşu və açar) ŞİFRƏLƏYİB sizin Google Apps Script-ə (Kod.gs) yazır,
+   digərlərininkini götürüb birləşdirir. Şəkillər getmir. Server heç nəyi oxuya bilmir: gizli kod yalnız dəvət linkinin # hissəsindədir (heç bir serverə getmir).
+   Birləşmə: hər element (vərəq, şagirdin balları, adı, quruluş) ayrıca izlənir; eyni elementi iki kompüter eyni vaxtda dəyişsə, sonuncu dəyişiklik qalır.
+   Server: kanal başına tək sənəd; «put»-da əsas versiya (b) yoxlanır: iki kompüter eyni anda yazanda biri digərinin dəyişikliyini əzmir, təkrar oxuyub birləşdirir.
+   Sənəd (şifrələnməzdən əvvəl): { v:1, items:{ açar: { s:imza, t:vaxt, by:cihaz, c:ilk yazan, e:quruluş, d:dəyər } | { x:1, t, by, e } }, devs:{ cihaz:{ n:ad, t:vaxt } } }
+   Açarlar: cfg · sc:<vərəq> · ma:<nömrə> (yazılı) · es:<nömrə> (esse) · ad:<nömrə> (sual düzəlişi) · nm:<nömrə> (ad-soyad).
+   Quruluş (O.sigOf) dəyişəndə köhnə quruluşun vərəqləri yararsızdır: bütün kompüterlərdə silinir (yerli ehtiyat nüsxə saxlanır). */
+const ORTAQ_LS = 'blok_omr_ortaq_v1', ORTAQ_SRV = 3, ORTAQ_BAK = 'blok_omr_ortaq_ehtiyat';
+const ORTAQ_DEB = 2500, ORTAQ_GAP = 5000, ORTAQ_POLL = 15000, ORTAQ_POLL_HID = 60000, ORTAQ_TTL = 30 * 86400000, ORTAQ_MAXB64 = 330000;
+const ortaqUi = { skipPing: false, busy: false, timer: null, due: 0, last: 0, err: '', fail: 0, retryAt: 0, gone: false, wait: '', warn: '', paint: {}, lastKey: 0, allowUntil: 0, leader: true, lockHeld: false, dirty: false, pending: false, kb: 0, n: 0, lastApply: 0 };
+let ORT = ortaqLoad();                        // yaddaşdakı vəziyyət: bütün dəyişikliklər bu obyektə yazılır, sonra saxlanır
+function ortaqLoad() {
+  let o = {}; try { o = JSON.parse(localStorage.getItem(ORTAQ_LS) || '{}'); } catch (e) { }
+  if (!o || typeof o !== 'object' || Array.isArray(o)) o = {};
+  if (!o.rec || typeof o.rec !== 'object' || Array.isArray(o.rec)) o.rec = {};
+  if (!o.devs || typeof o.devs !== 'object' || Array.isArray(o.devs)) o.devs = {};
+  if (typeof o.ver !== 'number') o.ver = -1;
+  if (typeof o.off !== 'number') o.off = 0;
+  return o;
+}
+function ortaqStore() { try { localStorage.setItem(ORTAQ_LS, JSON.stringify(ORT)); } catch (e) { } }
+const ortaqStoreSoon = debounce(ortaqStore, 800);
+const ortaqOn = () => !!(ORT && ORT.on && canliOkUrl(ORT.u) && ORT.s && ORT.dev);
+const ortaqNow = () => Date.now() + (ORT.off || 0);
+const ortaqClone = v => JSON.parse(JSON.stringify(v));
+const ortaqNewDev = () => 'd' + canliHex(crypto.getRandomValues(new Uint8Array(4)));
+/* imza: kanonik JSON (açarlar sıralı) üzərində 64 bitlik qarışdırma; yalnız eyni/fərqli müqayisəsi üçündür */
+function ortaqCanon(v) {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v === undefined ? null : v);
+  if (Array.isArray(v)) return '[' + v.map(ortaqCanon).join(',') + ']';
+  const ks = Object.keys(v).sort(), parts = [];
+  for (const k of ks) { if (v[k] === undefined) continue; parts.push(JSON.stringify(k) + ':' + ortaqCanon(v[k])); }
+  return '{' + parts.join(',') + '}';
+}
+function ortaqHash(str) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0, ch; i < str.length; i++) { ch = str.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');
+}
+const ortaqEpoch = cfg => ortaqHash(O.sigOf(cfg)).slice(0, 8);
+const ortaqItem = v => { const cs = ortaqCanon(v); return { v, sig: ortaqHash(cs).slice(0, 12) }; };
+const ORTAQ_SKIP = { uid: 1, dup: 1, conflict: 1 };                 // yalnız bu kompüterə aid / hesablanan sahələr bölüşülmür
+function ortaqScanVal(sc) { const o = {}; for (const k of Object.keys(sc)) if (!ORTAQ_SKIP[k] && sc[k] !== undefined) o[k] = sc[k]; return o; }
+function ortaqSk(sc, used) {                                         // vərəqin kompüterlərarası sabit adı: fayl adı + oxunma vaxtı + səhifə
+  const base = 'k' + ortaqHash([sc.file, sc.ts, sc.page].join('|')).slice(0, 9);
+  let sk = base, n = 1; while (used.has(sk)) sk = base + '_' + (n++);
+  return sk;
+}
+/* bu kompüterdəki bütün elementlər: açar → { v, sig } */
+function ortaqCollect() {
+  const L = new Map(), used = new Set();
+  L.set('cfg', ortaqItem(state.cfg));
+  for (const sc of state.scans) {
+    if (!sc || typeof sc !== 'object') continue;
+    if (typeof sc.sk !== 'string' || !sc.sk || used.has(sc.sk)) sc.sk = ortaqSk(sc, used);
+    used.add(sc.sk);
+    L.set('sc:' + sc.sk, ortaqItem(ortaqScanVal(sc)));
+  }
+  for (const [pre, m] of [['ma:', state.manual], ['es:', state.essay], ['ad:', state.adj], ['nm:', state.names]]) for (const id of Object.keys(m)) L.set(pre + id, ortaqItem(m[id]));
+  return L;
+}
+/* uzaq qeyd etibarlıdırmı (və cari quruluşdandırmı) */
+function ortaqEntry(e, ep) {
+  if (!e || typeof e !== 'object' || typeof e.t !== 'number') return null;
+  if (ep != null && e.e !== ep) return null;
+  if (e.x) return e;
+  return typeof e.s === 'string' && e.d !== undefined && e.d !== null ? e : null;
+}
+/* bu kompüterdə dəyişiklik baş verəndə vaxtını yadda saxla (eyni elementi iki kompüter dəyişəndə «sonuncu» bu vaxta görə seçilir) */
+function ortaqNoteLocal() {
+  const rec = ORT.rec, now = ortaqNow(), L = ortaqCollect(); let dirty = false;
+  for (const [k, li] of L) {
+    const r = rec[k], b = r ? r.b : 'x';
+    if (li.sig !== b) { dirty = true; const rr = r || (rec[k] = { b: 'x', r: 'x' }); if (rr.ls !== li.sig) { rr.ls = li.sig; rr.ct = now; } }
+    else if (r && r.ls) { delete r.ls; delete r.ct; }
+  }
+  for (const k of Object.keys(rec)) if (!L.has(k) && rec[k].b !== 'x') { dirty = true; if (rec[k].ls !== 'x') { rec[k].ls = 'x'; rec[k].ct = now; } }
+  return { L, dirty };
+}
+function ortaqStamp(rk, lsig, now) { if (rk.ls !== lsig) { rk.ls = lsig; rk.ct = now; } return rk.ct; }
+/* bir element üçün qərar: 'none' | 'pub' (yerlini göndər) | 'app' (uzağı götür) | 'conv' (eynidir, yalnız qeyd et) */
+function ortaqDecide(k, lsig, Rk, now, firstWins) {
+  const rk = ORT.rec[k] || (ORT.rec[k] = { b: 'x', r: 'x' });
+  const rs = Rk ? (Rk.x ? 'x' : Rk.s) : 'x';
+  if (firstWins && Rk && !Rk.x && rk.b === 'x' && rk.r === 'x') return lsig === rs ? 'conv' : 'app';          // ilk qoşulma: hələ razılaşdırılmamış elementdə baza yaradanın versiyası qalır
+  if (lsig === rs) return rk.b === lsig && rk.r === rs ? 'none' : 'conv';
+  const lc = lsig !== rk.b, rc = rs !== rk.r;
+  if (!lc && !rc) return 'none';
+  if (lc && !rc) return 'pub';
+  if (!lc && rc) return 'app';
+  const ct = ortaqStamp(rk, lsig, now), tr = Rk ? Rk.t : 0;                 // ikisi də dəyişib: sonuncu dəyişiklik qalır
+  if (ct !== tr) return ct > tr ? 'pub' : 'app';
+  return Rk && Rk.by && String(Rk.by) > ORT.dev ? 'app' : 'pub';
+}
+/* köhnə quruluşun yerli məlumatını sil (uzaq quruluş fərqlidir); ehtiyat nüsxə saxlanır */
+function ortaqPurge() {
+  ortaqUi.skipPing = true; try { flushSave(); } catch (e) { } ortaqUi.skipPing = false;
+  try { localStorage.setItem(ORTAQ_BAK, localStorage.getItem(LS_KEY) || ''); } catch (e) { }
+  state.scans = []; state.manual = {}; state.essay = {}; state.adj = {}; state.names = {}; skipW = [];
+  for (const u of thumbs.values()) { try { URL.revokeObjectURL(u); } catch (e) { } }
+  thumbs.clear(); IDB.clear();
+  for (const k of Object.keys(ORT.rec)) if (k !== 'cfg') { ORT.rec[k].b = 'x'; ORT.rec[k].r = 'x'; delete ORT.rec[k].ct; delete ORT.rec[k].ls; }
+}
+/* uzaq dəyişiklikləri bu kompüterə tətbiq et (sinxron; vərəqlər yerində yenilənir ki, açıq pəncərələr köhnə obyektdə qalmasın) */
+function ortaqApply(apps, res) {
+  const byS = new Map(); for (const s of state.scans) if (s && s.sk) byS.set(s.sk, s);
+  for (const p of apps) {
+    const pre = p.k.slice(0, 3), id = p.k.slice(3), tomb = !p.Rk || !!p.Rk.x;
+    if (pre === 'sc:') {
+      const cur = byS.get(id);
+      if (tomb) { if (cur) { const i = state.scans.indexOf(cur); if (i >= 0) state.scans.splice(i, 1); dropThumb(cur.uid); byS.delete(id); res.nDel++; } }
+      else {
+        const v = ortaqClone(p.Rk.d); if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+        if (cur) { const uid = cur.uid; for (const f of Object.keys(cur)) delete cur[f]; Object.assign(cur, v); cur.uid = uid; cur.sk = id; }
+        else { v.uid = 'r' + (++uidN); v.sk = id; state.scans.push(v); byS.set(id, v); }
+        res.nApp++;
+      }
+    } else {
+      const m = pre === 'ma:' ? state.manual : pre === 'es:' ? state.essay : pre === 'ad:' ? state.adj : state.names;
+      if (tomb) { if (Object.prototype.hasOwnProperty.call(m, id)) { delete m[id]; res.nDel++; } } else { m[id] = ortaqClone(p.Rk.d); res.nApp++; }
+    }
+  }
+  normScans(); state.manual = cleanManual(state.manual, 2); state.essay = cleanEssay(state.essay); state.adj = cleanAdj(state.adj); state.names = cleanNames(state.names); markDuplicates();
+  res.dataChanged = true;
+  const L2 = ortaqCollect();                                         // normallaşdırmadan SONRA imza: özümüzün forması əsas götürülür (qarşılıqlı yenidən göndərmə olmasın)
+  for (const p of apps) ortaqSettle(p.k, L2.get(p.k), p.Rk);
+}
+function ortaqSettle(k, li, Rk) {
+  const rk = ORT.rec[k] || (ORT.rec[k] = { b: 'x', r: 'x' });
+  rk.b = li ? li.sig : 'x'; rk.r = Rk ? (Rk.x ? 'x' : Rk.s) : 'x';
+  if (Rk) { rk.by = Rk.by; rk.c = Rk.c; rk.t = Rk.t; }
+  delete rk.ct; delete rk.ls;
+}
+/* ---------- BİRLƏŞDİRMƏ: tam sinxron (await yoxdur), yerli və uzaq vəziyyət eyni anda baxılır ---------- */
+function ortaqMerge(doc, canApply) {
+  const rec = ORT.rec, now = ortaqNow(), me = ORT.dev;
+  const R = doc && doc.items && typeof doc.items === 'object' && !Array.isArray(doc.items) ? doc.items : {};
+  const out = { v: 1, items: {}, devs: {} };
+  const res = { push: false, deferred: false, pub: [], nApp: 0, nDel: 0, guard: 0, purged: false, cfgChanged: false, dataChanged: false, gc: false, doc: out, ep: '' };
+  let L = ortaqCollect();
+  const epLocal = ortaqEpoch(state.cfg);
+  if (ORT.ep && ORT.ep !== epLocal) for (const k of Object.keys(rec)) if (k !== 'cfg') { rec[k].b = 'x'; rec[k].r = 'x'; delete rec[k].ct; delete rec[k].ls; }   // bu kompüterdə quruluş dəyişib
+  /* --- quruluş + açar --- */
+  const Rc0 = ortaqEntry(R.cfg, null), Rc = Rc0 && !Rc0.x ? Rc0 : null, Lc = L.get('cfg');
+  const dc0 = ortaqDecide('cfg', Lc.sig, Rc, now, !!ORT.first), dc = dc0 === 'app' && !Rc ? 'none' : dc0;      // quruluş heç vaxt «silinmir»
+  let ep = epLocal;
+  if (dc === 'app') {
+    const er = String(Rc.e || ortaqEpoch(O.normalizeCfg(ortaqClone(Rc.d))));
+    if (er !== epLocal) { if (!canApply) { res.deferred = true; return res; } ep = er; ortaqPurge(); res.purged = true; }
+    if (canApply) {
+      state.cfg = O.normalizeCfg(ortaqClone(Rc.d)); fitAllKeys(); res.cfgChanged = true;
+      L = ortaqCollect(); ortaqSettle('cfg', L.get('cfg'), Rc); ep = ortaqEpoch(state.cfg);
+    } else { res.deferred = true; out.items.cfg = Rc; }
+  } else if (dc === 'pub') {
+    const rk = rec.cfg, ct = ortaqStamp(rk, Lc.sig, now);
+    out.items.cfg = { s: Lc.sig, t: ct, by: me, c: (Rc && Rc.c) || rk.c || me, e: epLocal, d: ortaqClone(Lc.v) };
+    res.pub.push({ k: 'cfg', sig: Lc.sig, t: ct, c: out.items.cfg.c });
+  } else if (dc === 'conv') { ortaqSettle('cfg', Lc, Rc); if (Rc) out.items.cfg = Rc; }
+  else if (Rc) out.items.cfg = Rc;
+  res.ep = ep;
+  /* --- verilənlər --- */
+  const keys = new Set([...L.keys(), ...Object.keys(R), ...Object.keys(rec)]); keys.delete('cfg');
+  const plan = []; let delCnt = 0, live = 0;
+  for (const k of keys) {
+    const li = L.get(k), lsig = li ? li.sig : 'x', Rk = ortaqEntry(R[k], ep);
+    if (rec[k] && rec[k].b !== 'x') live++;
+    const d = ortaqDecide(k, lsig, Rk, now, !!ORT.first);                 // ilk qoşulmada: hər iki tərəfdə olan elementdə baza yaradanın versiyası qalır
+    plan.push({ k, d, Rk, li, lsig });
+    if (d === 'pub' && lsig === 'x' && rec[k].b !== 'x') delCnt++;
+  }
+  if (!(Date.now() < ortaqUi.allowUntil) && delCnt >= 8 && delCnt * 2 >= live) {      // qəfil kütləvi silinmə: səhv/qəza ehtimalı: göndərmə, uzaqdan bərpa et
+    for (const p of plan) if (p.d === 'pub' && p.lsig === 'x' && rec[p.k].b !== 'x') p.d = p.Rk && !p.Rk.x ? 'app' : 'forget';
+    res.guard = delCnt;
+  }
+  const apps = [];
+  for (const p of plan) {
+    const rk = rec[p.k];
+    if (p.d === 'pub') {
+      const ct = ortaqStamp(rk, p.lsig, now);
+      if (p.lsig === 'x') out.items[p.k] = { x: 1, t: ct, by: me, e: ep };
+      else out.items[p.k] = { s: p.lsig, t: ct, by: me, c: (p.Rk && !p.Rk.x && p.Rk.c) || rk.c || me, e: ep, d: ortaqClone(p.li.v) };
+      res.pub.push({ k: p.k, sig: p.lsig, t: ct, c: out.items[p.k].c });
+    } else if (p.d === 'app') {
+      if (canApply) apps.push(p); else { res.deferred = true; if (p.Rk) out.items[p.k] = p.Rk; }
+    } else if (p.d === 'conv') { ortaqSettle(p.k, p.li, p.Rk); if (p.Rk) out.items[p.k] = p.Rk; }
+    else if (p.d === 'forget') { rk.b = 'x'; delete rk.ct; delete rk.ls; }
+    else if (p.Rk) out.items[p.k] = p.Rk;
+  }
+  if (apps.length) ortaqApply(apps, res);
+  for (const p of apps) { const e = p.Rk; if (e) out.items[p.k] = e; }
+  /* --- sənədin qalan hissəsi: etibarlı və cari quruluşdan olan uzaq qeydlər qalır, qalanı atılır --- */
+  for (const k of Object.keys(R)) {
+    if (k in out.items) continue;
+    const e = ortaqEntry(R[k], k === 'cfg' ? null : ep);
+    if (!e || (e.x && now - e.t > ORTAQ_TTL)) { res.gc = true; continue; }
+    out.items[k] = e;
+  }
+  const dv = doc && doc.devs && typeof doc.devs === 'object' && !Array.isArray(doc.devs) ? doc.devs : {};
+  for (const id of Object.keys(dv)) { const d = dv[id]; if (d && typeof d === 'object' && typeof d.t === 'number' && now - d.t < ORTAQ_TTL) out.devs[id] = { n: String(d.n || '').slice(0, 30), t: d.t }; }
+  const nm = String(ORT.name || '').slice(0, 30), needDev = !(dv[me] && dv[me].n === nm);
+  out.devs[me] = { n: nm, t: now };
+  res.push = res.pub.length > 0 || res.gc || needDev;
+  ORT.devs = out.devs;
+  for (const k of Object.keys(rec)) if (rec[k].b === 'x' && rec[k].r === 'x' && !rec[k].ls) delete rec[k];       // artıq heç yerdə olmayan qeydlər
+  return res;
+}
+/* uğurlu göndərmədən sonra: göndərilənlər «razılaşdırılmış» sayılır */
+function ortaqCommit(res, r) {
+  for (const p of res.pub) {
+    const rk = ORT.rec[p.k] || (ORT.rec[p.k] = { b: 'x', r: 'x' });
+    rk.b = p.sig; rk.r = p.sig; rk.by = ORT.dev; rk.c = p.c; rk.t = p.t; delete rk.ct; delete rk.ls;
+  }
+  ORT.ver = r.ver; ORT.devs = res.doc.devs;
+}
+/* ---------- şəbəkə ---------- */
+function ortaqMsg(r) {
+  const e = r && r.e;
+  return e === 'big' ? 'Ortaq baza serverin saxlama həddini keçdi (çox vərəq yığılıb). Yeni imtahan üçün təmizləyin.'
+    : e === 'auth' ? 'Kod uyğun gəlmir: bu kanal başqa kodla yaradılıb.'
+      : e === 'conflict' ? 'Eyni anda çox dəyişiklik oldu, bir azdan təkrar cəhd olunacaq.'
+        : canliSrvMsg(r);
+}
+let ortaqKeyCache = null;
+async function ortaqKeys() {
+  if (!ortaqKeyCache || ortaqKeyCache.s !== ORT.s) ortaqKeyCache = { s: ORT.s, k: await canliKeys('ortaq|' + ORT.s) };
+  return ortaqKeyCache.k;
+}
+async function ortaqCall(body, qs) {
+  const t0 = Date.now(), r = await canliCall(ORT.u, body, qs), t1 = Date.now();
+  if (r && typeof r.now === 'number' && isFinite(r.now)) ORT.off = Math.round(r.now - (t0 + t1) / 2);
+  return r;
+}
+async function ortaqPull(K) {
+  for (let i = 0; i < 3; i++) {
+    const r = await ortaqCall(null, 'a=g&c=' + K.c);
+    if (r && r.ok) {
+      let doc; try { doc = await canliOpen(r.d, K.c, K.k); } catch (e) { throw canliErr('auth', 'Ortaq baza oxunmadı: kod uyğun gəlmir və ya məlumat zədəlidir.'); }
+      if (!doc || doc.v !== 1 || !doc.items) throw canliErr('bad', 'Ortaq bazanın forması tanınmadı: saytın versiyası köhnədir. Saytı yeniləyin (Ctrl+F5).');
+      return { ver: r.ver, doc };
+    }
+    if (r && r.e === 'none') return { ver: 0, doc: null };
+    if (r && r.e === 'retry') { await sleep(1200 * (i + 1)); continue; }
+    throw canliErr((r && r.e) || 'srv', ortaqMsg(r));
+  }
+  throw canliErr('retry', 'Server yenilənir, bir azdan təkrar cəhd olunacaq.');
+}
+/* uzaq dəyişiklikləri tətbiq etməyin təhlükəsiz anı: açıq pəncərə yoxdur və istifadəçi yazmır */
+const ortaqCanApply = () => !document.querySelector('.mback') && Date.now() - ortaqUi.lastKey > 2500;
+function ortaqRefreshUi(res) {
+  if (!res.cfgChanged && !res.dataChanged && !res.purged) return;
+  const y = window.scrollY;
+  try {
+    if (res.cfgChanged || res.purged || state.tab === 'results' || state.tab === 'sheet') renderAll();
+    else if (state.tab === 'check') refreshCheck();
+  } catch (e) { }
+  try { window.scrollTo({ top: y }); } catch (e) { }
+}
+/* uzaqdan gələn dəyişikliklər brauzer yaddaşına da yazılsın (səhifə yenilənəndə itməsin; canlı paylaşma da yenilənsin) */
+function ortaqSaveApplied() { ortaqUi.skipPing = true; try { saveNow(); } catch (e) { } finally { ortaqUi.skipPing = false; } }
+const ortaqPaint = () => { for (const f of Object.values(ortaqUi.paint)) { try { f(); } catch (e) { } } };
+/* göndərmə/yoxlama dövrü */
+function ortaqPing() {
+  if (ortaqUi.skipPing) return;
+  if (!ortaqOn() || !ortaqUi.leader || ortaqUi.gone) return;
+  ortaqUi.dirty = true;
+  try { ortaqNoteLocal(); } catch (e) { }
+  ortaqStoreSoon();
+  if (!ortaqUi.busy) ortaqSchedule(ORTAQ_DEB, true);
+}
+function ortaqSchedule(ms, onlyEarlier) {
+  const now = Date.now(), wait = Math.max(0, ms, ortaqUi.last + ORTAQ_GAP - now, ortaqUi.fail ? ortaqUi.retryAt - now : 0), due = now + wait;
+  if (onlyEarlier && ortaqUi.timer && ortaqUi.due <= due) return;
+  clearTimeout(ortaqUi.timer); ortaqUi.due = due;
+  ortaqUi.timer = setTimeout(() => ortaqRun(false), wait);
+}
+const ortaqPollMs = () => document.visibilityState === 'visible' ? ORTAQ_POLL : ORTAQ_POLL_HID;
+async function ortaqRun(force) {
+  clearTimeout(ortaqUi.timer); ortaqUi.timer = null; ortaqUi.due = 0;
+  if (!ortaqOn() || ortaqUi.busy || ortaqUi.gone || !ortaqUi.leader) return;
+  if (!(window.crypto && crypto.subtle)) { ortaqUi.err = 'Bu brauzer şifrələməni dəstəkləmir. Saytı https ilə (GitHub linki) açın.'; ortaqPaint(); return; }
+  ortaqUi.busy = true; ortaqUi.dirty = false; ortaqPaint();
+  let again = 0;
+  try {
+    const K = await ortaqKeys();
+    for (let attempt = 0; ; attempt++) {
+      if (!ortaqOn()) return;
+      if (attempt >= 5) throw canliErr('conflict', ortaqMsg({ e: 'conflict' }));
+      const { dirty } = ortaqNoteLocal();
+      if (!force && !dirty && attempt === 0 && ORT.ver >= 0 && !ortaqUi.pending && ORT.first !== true) {          // yerli dəyişiklik yoxdur: yalnız versiya yoxlanır (yüngül sorğu)
+        const v = await ortaqCall(null, 'a=v&c=' + K.c);
+        if (v && v.ok && v.ver === ORT.ver) { ortaqUi.err = ''; ortaqUi.fail = 0; ortaqUi.wait = ''; ortaqUi.last = Date.now(); again = ortaqPollMs(); return; }
+        if (v && !v.ok && v.e !== 'none') throw canliErr(v.e || 'srv', ortaqMsg(v));
+      }
+      const g = await ortaqPull(K);
+      if (ORT.ver > 0 && (!g.doc || g.ver < ORT.ver)) {                      // server bazanı silib və ya sıfırlayıb: səssizcə üzərinə yazma
+        ortaqUi.gone = true; ortaqUi.err = !g.doc ? 'Ortaq baza serverdə yoxdur (silinib və ya müddəti bitib). Bu kompüterdəki nəticələr yerindədir.' : 'Ortaq baza serverdə sıfırlanıb. Bu kompüterdəki nəticələr yerindədir.';
+        return;
+      }
+      if (!g.doc && ORT.first) { ortaqUi.wait = 'Ortaq baza hələ boşdur: linki yaradan kompüter bir dəfə sinxronlaşmalıdır. Təkrar yoxlanır…'; ORT.ver = -1; again = 10000; return; }
+      ortaqUi.wait = '';
+      const canApply = ortaqCanApply(), wasMulti = ortaqMulti(), res = ortaqMerge(g.doc, canApply);
+      if (!res.deferred && ortaqMulti() !== wasMulti) res.dataChanged = true;                 // yeni kompüter göründü: «Kim oxuyub» sütunu çıxsın
+      ortaqUi.pending = !!res.deferred;
+      if (res.guard) ortaqUi.warn = 'Bu kompüterdə qəfil ' + res.guard + ' qeyd silindiyi üçün bu silinmə ortaq bazaya göndərilmədi: qeydlər bərpa olundu. Bilərəkdən silirsinizsə, silmə düyməsini yenidən basın.';
+      if (res.purged || res.cfgChanged || res.dataChanged) { ortaqUi.lastApply = Date.now(); ortaqStore(); ortaqSaveApplied(); ortaqRefreshUi(res); }
+      if (res.deferred) { again = 3000; if (!res.push) { ortaqStore(); ortaqUi.err = ''; ortaqUi.fail = 0; ortaqUi.last = Date.now(); return; } }
+      if (!res.push) { ORT.ver = g.ver; if (!res.deferred) ORT.first = false; ORT.ep = res.ep; ORT.devs = res.doc.devs; ortaqStore(); ortaqUi.err = ''; ortaqUi.fail = 0; ortaqUi.last = Date.now(); if (!again) again = ortaqPollMs(); return; }
+      const d = await canliSeal(res.doc, K.c, K.k);
+      if (d.length > ORTAQ_MAXB64) throw canliErr('big', ortaqMsg({ e: 'big' }));
+      const r = await ortaqCall({ a: 'put', c: K.c, w: K.w, d, b: g.ver });
+      if (r && r.ok) {
+        ortaqCommit(res, r); if (!res.deferred) ORT.first = false; ORT.ep = res.ep; ortaqUi.kb = Math.max(1, Math.round(d.length / 1024)); ortaqUi.n = Object.keys(res.doc.items).length;
+        ortaqStore(); ortaqUi.err = ''; ortaqUi.fail = 0; ortaqUi.last = Date.now(); if (!again) again = ortaqPollMs();
+        return;
+      }
+      if (r && r.e === 'conflict') { await sleep(150 + Math.floor(Math.random() * 400)); continue; }          // başqa kompüter bizdən əvvəl yazdı: təkrar oxu və birləşdir
+      throw canliErr((r && r.e) || 'srv', ortaqMsg(r));
+    }
+  } catch (e) {
+    ortaqUi.fail++; ortaqUi.err = (e && e.message) || 'Sinxronlaşma alınmadı';
+    again = Math.min(300000, 10000 * Math.pow(2, Math.min(ortaqUi.fail, 5) - 1));
+    ortaqUi.retryAt = Date.now() + again;
+  } finally {
+    ortaqUi.busy = false; ortaqPaint();
+    if (ortaqUi.dirty) ortaqSchedule(ORTAQ_DEB);
+    else if (again && ortaqOn() && !ortaqUi.gone) ortaqSchedule(again);
+  }
+}
+/* toplu silmə bilərəkdən edilir (təmizlə / quruluşu dəyiş / fayldan yüklə): qoruyucu bunu qəza saymasın */
+function ortaqAllowDel() { ortaqUi.allowUntil = Date.now() + 600000; }
+const ortaqMulti = () => ortaqOn() && Object.keys(ORT.devs || {}).some(id => id !== ORT.dev);
+function ortaqDevName(id) { return id === ORT.dev ? 'Siz' : ((ORT.devs[id] && ORT.devs[id].n) || 'Digər kompüter'); }
+function ortaqWho(sc) {                                              // vərəqi ilk oxuyan kompüter
+  if (!ortaqMulti() || !sc || !sc.sk) return '';
+  const r = ORT.rec['sc:' + sc.sk];
+  return ortaqDevName((r && r.c) || ORT.dev);
+}
+/* kim neçə vərəq oxuyub */
+function ortaqCounts() {
+  const m = {};
+  for (const k of Object.keys(ORT.rec)) if (k.slice(0, 3) === 'sc:' && ORT.rec[k].b !== 'x') { const c = ORT.rec[k].c || ORT.dev; m[c] = (m[c] || 0) + 1; }
+  return m;
+}
+function ortaqStatus() {
+  if (!ortaqOn()) return { cls: 'muted', t: 'Bu kompüter ortaq bazaya qoşulmayıb.' };
+  if (!ortaqUi.leader) return { cls: 'warn', t: 'Ortaq baza bu saytın başqa pəncərəsində işləyir. Həmin pəncərədən istifadə edin; o bağlananda bu pəncərə özü yenilənəcək.' };
+  if (ortaqUi.gone) return { cls: 'err', t: '⚠ ' + ortaqUi.err };
+  if (ortaqUi.err) return { cls: 'err', t: '⚠ ' + ortaqUi.err + ' (təkrar cəhd ' + Math.max(1, Math.round((ortaqUi.retryAt - Date.now()) / 1000)) + ' saniyədən sonra)' };
+  if (ortaqUi.wait) return { cls: 'warn', t: ortaqUi.wait };
+  if (!ortaqUi.last) return { cls: 'muted', t: ortaqUi.busy ? '⏳ Ortaq baza ilə əlaqə qurulur…' : 'Ortaq baza hazırlanır…' };
+  const n = 1 + Object.keys(ORT.devs || {}).filter(id => id !== ORT.dev).length, cn = ortaqCounts();
+  const who = Object.keys(cn).sort((a, b) => (a === ORT.dev ? -1 : b === ORT.dev ? 1 : cn[b] - cn[a])).map(id => ortaqDevName(id) + ': ' + cn[id]).join(' · ');
+  return { cls: 'ok', t: (ortaqUi.busy ? '⏳ ' : '✓ ') + 'Ortaq baza işləyir · ' + n + ' kompüter · son sinxron ' + canliClock(ortaqUi.last) + (who ? ' · vərəqlər: ' + who : '') };
+}
+const ortaqCol = c => c === 'ok' ? 'var(--ok)' : c === 'warn' ? 'var(--warn)' : c === 'err' ? 'var(--err)' : 'var(--muted)';
+/* «3 · Yoxlama» bölməsinin üst sətri */
+function ortaqLine() {
+  const el = h('div', { class: 'small', 'data-r': 'o-line', style: { margin: '0' } });
+  const paint = () => {
+    const s = ortaqStatus();
+    if (!ortaqOn()) { el.className = 'small muted'; el.style.margin = '0 2px'; el.textContent = 'Bir neçə müəllim ayrı kompüterlərdə oxuyursa, nəticələri birləşdirmək üçün «1 · İmtahan» bölməsində «Ortaq baza» kartına baxın.'; return; }
+    el.className = 'note small' + (s.cls === 'err' ? ' err' : s.cls === 'warn' ? ' warn' : s.cls === 'ok' ? ' ok' : ''); el.style.margin = '0';
+    el.replaceChildren(...[s.t, ortaqUi.warn ? h('div', { style: { marginTop: '4px', color: 'var(--warn)' } }, ortaqUi.warn) : null].filter(Boolean));
+  };
+  ortaqUi.paint.line = paint; paint();
+  return el;
+}
+/* ---------- qoşulma linki ---------- */
+async function ortaqAsk(msg, defName) {
+  return new Promise(res => {
+    const root = h('div', { class: 'mback', style: { zIndex: 50 } });
+    const done = v => { root.remove(); res(v); };
+    const inp = h('input', { type: 'text', value: defName || '', maxlength: 30, 'data-r': 'o-ask-name', placeholder: 'məs., Aygün müəllim', style: { width: '100%' } });
+    root.append(h('div', { class: 'modal', style: { maxWidth: '460px', marginTop: '10vh' } },
+      h('div', { style: { padding: '18px' } },
+        h('p', { style: { margin: '0 0 12px', fontSize: '15px' } }, msg),
+        h('label', { class: 'f' }, 'Bu kompüterin adı (digər kompüterdə «kim oxuyub» göstərilir)'), inp,
+        h('div', { class: 'row', style: { justifyContent: 'flex-end', marginTop: '16px' } },
+          h('button', { class: 'btn', onclick: () => done(null) }, 'Ləğv et'),
+          h('button', { class: 'btn primary', 'data-r': 'o-ask-ok', onclick: () => done(inp.value.trim().slice(0, 30) || (defName || 'Kompüter')) }, 'Bəli, qoşul')))));
+    document.body.append(root);
+    setTimeout(() => { try { inp.focus(); inp.select(); } catch (e) { } }, 50);
+  });
+}
+async function ortaqLink() {
+  const base = location.href.split('#')[0];
+  return base + '#ortaq=' + canliB64u(canliEnc.encode(JSON.stringify({ u: ORT.u, s: ORT.s, n: ORT.name || '' })));
+}
+function ortaqReset(o) {
+  clearTimeout(ortaqUi.timer); ortaqUi.timer = null; ortaqUi.due = 0;
+  Object.assign(ortaqUi, { err: '', fail: 0, retryAt: 0, gone: false, wait: '', warn: '', last: 0, pending: false, dirty: false, busy: false });
+  ORT = o; ortaqStore();
+}
+function ortaqStart() {                                              // eyni saytın iki pəncərəsi eyni vaxtda sinxronlaşmasın: yalnız biri «aparıcı» olur
+  ortaqUi.leader = true;
+  try {
+    if (navigator.locks && navigator.locks.request && !ortaqUi.lockHeld) {
+      navigator.locks.request('blok_omr_ortaq', { ifAvailable: true }, lock => {
+        if (!lock) {
+          ortaqUi.leader = false; ortaqPaint();
+          navigator.locks.request('blok_omr_ortaq', () => { location.reload(); return new Promise(() => { }); }).catch(() => { });
+          return;
+        }
+        ortaqUi.lockHeld = true; return new Promise(() => { });
+      }).catch(() => { });
+    }
+  } catch (e) { }
+  ortaqSchedule(1200);
+}
+async function ortaqApplyLink() {
+  if (canliUi.viewer || !/^#ortaq=/.test(location.hash)) return;
+  const J = canliParseHash('ortaq');
+  try { history.replaceState(null, '', location.href.split('#')[0]); } catch (e) { }              // gizli kod ünvan sətrində qalmasın
+  if (!J || !canliOkUrl(J.u) || typeof J.s !== 'string' || !/^[A-Za-z0-9_-]{20,40}$/.test(J.s)) { toast('Ortaq baza linki oxunmadı. Linkin hamısını kopyaladığınızdan əmin olun.', 6000); return; }
+  if (ortaqOn() && ORT.u === J.u && ORT.s === J.s) { setTab('check'); toast('Bu kompüter artıq ortaq bazadadır'); return; }
+  if (!(window.crypto && crypto.subtle)) { toast('Bu brauzer şifrələməni dəstəkləmir. Saytı https ilə (GitHub linki) açın.', 7000); return; }
+  const nScan = state.scans.length, hasData = nScan || Object.keys(state.manual).length || Object.keys(state.essay).length || Object.keys(state.names).length;
+  const who = String(J.n || '').slice(0, 30).trim();
+  const name = await ortaqAsk((who ? who + ' sizi' : 'Sizi') + ' ortaq nəticə bazasına dəvət edir: bu kompüterdə oxuduğunuz vərəqlər və yazdığınız ballar digər kompüterlərdə də görünəcək, onların nəticələri isə burada. Şəkillər paylaşılmır. İmtahan quruluşu və açar ortaq bazadan götürüləcək.'
+    + (hasData ? ' Bu kompüterdə ' + nScan + ' vərəq və ballar var: quruluş eynidirsə birləşəcək, fərqlidirsə silinəcək (ehtiyat nüsxə qalır). Vacibdirsə əvvəlcə «1 · İmtahan» → «Hamısını fayla yaz» ilə yükləyin.' : '')
+    + (ortaqOn() ? ' Əvvəlki ortaq bazadan ayrılacaqsınız.' : ''), ORT.name || 'Müəllim 2');
+  if (name === null) return;
+  try {
+    const r = await canliCall(J.u, null, 'a=ping');
+    if (!(r && r.ok && r.v >= ORTAQ_SRV)) { toast(r && r.ok ? 'Bu serverin kodu köhnədir: linki yaradan şəxs yeni Apps Script kodunu yerləşdirməlidir.' : canliSrvMsg(r), 8000); return; }
+  } catch (e) { toast(e.message, 8000); return; }
+  ortaqReset({ on: true, u: J.u, s: J.s, dev: ortaqNewDev(), name, ver: -1, off: 0, first: true, ep: '', rec: {}, devs: {} });
+  ortaqStart(); state.tab = 'check'; renderAll(); window.scrollTo({ top: 0 });
+  toast('Ortaq bazaya qoşulursunuz…', 5000);
+  ortaqRun(true);
+}
+/* ---------- «1 · İmtahan» bölməsindəki kart ---------- */
+function ortaqCard() {
+  let showLink = false;
+  const urlIn = h('input', { type: 'text', value: ORT.u || canliLoad().u || '', placeholder: 'https://script.google.com/macros/s/…/exec', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Apps Script ünvanı', 'data-r': 'o-url' });
+  const urlMsg = h('div', { class: 'small', 'data-r': 'o-urlmsg', style: { margin: '4px 0 0' } });
+  const nameIn = h('input', { type: 'text', value: ORT.name || '', maxlength: 30, placeholder: 'məs., Rüstəm müəllim', 'data-r': 'o-name',
+    oninput: e => { ORT.name = e.target.value.trim().slice(0, 30); ortaqStoreSoon(); if (ortaqOn()) ortaqSchedule(3000); } });
+  const status = h('div', { class: 'small', 'data-r': 'o-status', style: { margin: '10px 0 0' } });
+  const warnBox = h('div', { class: 'note warn small', 'data-r': 'o-warn', style: { margin: '8px 0 0' }, hidden: true });
+  const actions = h('div', { class: 'row', style: { margin: '12px 0 0' } });
+  const linkBox = h('div');
+  const say = (txt, kind) => { urlMsg.textContent = txt; urlMsg.style.color = kind === 'bad' ? 'var(--err)' : kind === 'ok' ? 'var(--ok)' : 'var(--muted)'; };
+  const test = async () => {
+    const u = canliNormUrl(urlIn.value);
+    if (!u) { say(/\/dev\s*$/.test(urlIn.value) ? 'Bu «test» ünvanıdır (/dev). «Yerləşdir» → «Yeni yerləşdirmə» ilə alınan, /exec ilə bitən ünvan lazımdır.' : 'Ünvan düzgün deyil. «Yerləşdir» pəncərəsindəki «Web app URL» (https://script.google.com/…/exec) kopyalanmalıdır.', 'bad'); return null; }
+    if (u !== urlIn.value) urlIn.value = u;
+    say('Yoxlanır…');
+    try {
+      const r = await canliCall(u, null, 'a=ping');
+      if (r && r.ok && r.v >= ORTAQ_SRV) { say('✓ Server işləyir.', 'ok'); return u; }
+      say(r && r.ok ? 'Server kodu köhnədir (ortaq baza üçün 3-cü versiya lazımdır): aşağıdakı yeni kodu yapışdırıb «Yerləşdir» → «Yerləşdirmələri idarə et» → qələm → «Yeni versiya» ilə yeniləyin.' : canliSrvMsg(r), 'bad');
+    } catch (e) { say(e.message, 'bad'); }
+    return null;
+  };
+  const create = async () => {
+    const u = await test(); if (!u) return;
+    if (ortaqOn() && !(await askConfirm('Bu kompüter artıq ortaq bazadadır. Yeni ortaq baza yaradılsın? Əvvəlkindən ayrılacaqsınız (onun nəticələri serverdə qalır).', 'Bəli, yarat'))) return;
+    ortaqReset({ on: true, u, s: canliNewSecret(), dev: ortaqNewDev(), name: nameIn.value.trim().slice(0, 30) || 'Kompüter 1', ver: 0, off: 0, first: false, ep: '', rec: {}, devs: {}, mine: true });
+    showLink = true; ortaqStart(); paint(); ortaqRun(true);
+  };
+  const recreate = async () => {
+    if (!(await askConfirm('Bu kompüterdəki nəticələr ortaq bazaya yenidən yazılsın? Serverdəki köhnə baza (varsa) əvəz olunmur, birləşdirilir.', 'Bəli, yenidən yarat'))) return;
+    ortaqReset(Object.assign({}, ORT, { ver: 0, first: false, rec: {}, devs: {}, ep: '' })); showLink = true; ortaqStart(); paint(); ortaqRun(true);
+  };
+  const leave = async () => {
+    if (!(await askConfirm('Bu kompüter ortaq bazadan ayrılsın? Bu kompüterdəki nəticələr qalacaq, amma digər kompüterlərlə birləşmə dayanacaq.', 'Bəli, ayrıl'))) return;
+    clearTimeout(ortaqUi.timer); ortaqUi.timer = null; ORT.on = false; ortaqStore(); showLink = false; paint(); ortaqPaint();
+  };
+  const wipe = async () => {
+    if (!ortaqOn() || !(await askConfirm('Ortaq baza serverdən silinsin? Bütün kompüterlərdə birləşmə dayanacaq; hər kompüterdə nəticələr qalacaq (yalnız bu kompüterdə yox, digərlərində də).', 'Bəli, sil'))) return;
+    try {
+      const K = await ortaqKeys(), r = await ortaqCall({ a: 'del', c: K.c, w: K.w });
+      if (!r || !r.ok) throw canliErr((r && r.e) || 'srv', ortaqMsg(r));
+      clearTimeout(ortaqUi.timer); ortaqUi.timer = null; ORT.on = false; ortaqStore(); showLink = false; paint(); ortaqPaint(); toast('Ortaq baza serverdən silindi');
+    } catch (e) { toast(e.message, 6000); }
+  };
+  const act = (label, fn, cls, r) => h('button', { class: 'btn ' + (cls || ''), 'data-r': r || null, onclick: fn }, label);
+  const paintLink = async () => {
+    linkBox.replaceChildren();
+    if (!showLink || !ortaqOn() || ORT.ver < 1) return;
+    const url = await ortaqLink();
+    linkBox.append(h('div', { style: { margin: '12px 0 0' } },
+      h('div', { style: { fontWeight: 600 } }, 'Dəvət linki — digər müəllim üçün'),
+      h('p', { class: 'small muted', style: { margin: '2px 0 6px' } }, 'Bu linki yalnız digər müəllimə göndərin (WhatsApp, Telegram və s.). O, linki öz kompüterində açıb təsdiqləyəndən sonra eyni bazaya qoşulur. Linkdə gizli kod var: başqasına verməyin.'),
+      h('textarea', { readonly: true, rows: 3, class: 'mono', spellcheck: 'false', value: url, 'data-r': 'o-link', onclick: e => e.target.select() }),
+      h('div', { class: 'row', style: { marginTop: '6px' } }, h('button', { class: 'btn sm', onclick: () => canliCopy(url) }, 'Kopyala'),
+        navigator.share ? h('button', { class: 'btn sm', onclick: () => navigator.share({ url }).catch(() => { }) }, 'Göndər…') : null)));
+  };
+  const paint = () => {
+    const s = ortaqStatus(); status.style.color = ortaqCol(s.cls); status.textContent = s.t;
+    warnBox.hidden = !ortaqUi.warn; warnBox.textContent = ortaqUi.warn || '';
+    actions.replaceChildren(...(ortaqOn() ? [
+      ortaqUi.gone ? act('Yenidən yarat', recreate, 'primary', 'o-recreate') : act('İndi sinxronlaşdır', () => { ortaqUi.err = ''; ortaqUi.warn = ''; ortaqUi.fail = 0; ortaqRun(true); }, 'primary', 'o-sync'),
+      act(showLink ? 'Linki gizlət' : 'Dəvət linkini göstər', () => { showLink = !showLink; paint(); }, '', 'o-showlink'),
+      act('Ayrıl', leave, '', 'o-leave')] : [
+      act('Ortaq baza yarat', create, 'primary', 'o-create'), act('Ünvanı yoxla', test, '', 'o-test')]));
+    if (ortaqOn() && ORT.ver >= 1) paintLink(); else linkBox.replaceChildren();
+  };
+  const codeTa = h('textarea', { readonly: true, rows: 10, class: 'mono', spellcheck: 'false', value: CANLI_GS, style: { fontSize: '12px', letterSpacing: 0 }, onclick: e => e.target.select() });
+  const root = h('details', { class: 'xfer ortaq', open: ortaqOn() ? true : null },
+    h('summary', { style: { cursor: 'pointer', fontWeight: 600 } }, 'Ortaq baza: bir neçə kompüterdə birlikdə yoxlamaq'),
+    h('p', { class: 'small muted', style: { margin: '8px 0 4px' } }, 'İki və ya daha çox müəllim ayrı kompüterlərdə vərəq oxuyanda və bal yazanda nəticələr avtomatik bir bazada birləşir: hər kəs digərinin oxuduğu vərəqləri, yazdığı balları və adları görür (şəkillər yox). Məlumat şifrələnərək yalnız sizin Google Apps Script-ə yazılır. Dəyişiklik təxminən 10–30 saniyəyə o biri kompüterə çatır.'),
+    h('p', { class: 'small muted', style: { margin: '0 0 8px' } }, 'Bir dəfəlik quraşdırma (yalnız bazanı yaradan şəxs): aşağıdakı kodu Google Apps Script-də «Veb tətbiq» kimi yerləşdirin («Mən» adından icra, giriş «Hər kəs»), alınan ünvanı bura yapışdırın. Digər müəllim heç nə quraşdırmır: yalnız dəvət linkini açır.'),
+    h('details', { style: { margin: '0 0 10px' } }, h('summary', { style: { cursor: 'pointer' } }, 'Apps Script kodunu göstər'),
+      h('div', { style: { margin: '8px 0 0' } }, codeTa, h('div', { class: 'row', style: { marginTop: '6px' } }, h('button', { class: 'btn sm', onclick: () => canliCopy(CANLI_GS) }, 'Kodu kopyala')))),
+    ortaqOn() ? null : h('div', {}, h('label', { class: 'f' }, 'Apps Script ünvanı (Web app URL)'), urlIn, urlMsg),
+    h('div', { style: { margin: '10px 0 0' } }, h('label', { class: 'f' }, 'Bu kompüterin adı (digər kompüterdə «kim oxuyub» göstərilir)'), nameIn),
+    status, warnBox, actions, linkBox,
+    ortaqOn() ? h('div', { class: 'row', style: { margin: '14px 0 0' } }, h('button', { class: 'btn sm danger', 'data-r': 'o-wipe', onclick: wipe }, 'Ortaq bazanı serverdən sil')) : null,
+    h('p', { class: 'small muted', style: { margin: '12px 0 0' } }, 'Diqqət: imtahan quruluşunu dəyişəndə və ya «təmizlə» düymələrini basanda bu bütün qoşulmuş kompüterlərə keçir. Qoşulmuş bütün kompüterlər saytın eyni versiyasından istifadə etməlidir.'));
+  ortaqUi.paint.card = paint;
+  paint();
+  return root;
+}
+/* ---------- başlanğıc ---------- */
+function ortaqInit() {
+  window.addEventListener('hashchange', () => { if (/^#ortaq=/.test(location.hash)) ortaqApplyLink(); });
+  window.addEventListener('online', () => { if (ortaqOn() && ortaqUi.err) ortaqSchedule(1500); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ortaqOn() && !ortaqUi.gone) ortaqSchedule(800, true); });
+  const typed = () => { ortaqUi.lastKey = Date.now(); };
+  document.addEventListener('keydown', typed, true); document.addEventListener('input', typed, true);
+  ortaqApplyLink();
+  if (ortaqOn() && !ortaqUi.busy && !ortaqUi.timer) ortaqStart();
+}
+
 /* =====================  4 · NƏTİCƏLƏR  ===================== */
 function viewResults() {
   const c = state.cfg;
@@ -4213,7 +4750,7 @@ async function applyKeyLink() {
   }
   if (!Object.keys(ncfg.roster || {}).length) ncfg.roster = state.cfg.roster || {};      // brauzerdəki şagird siyahısı qalır
   state.cfg = ncfg; fitAllKeys();
-  if (!same) { state.scans = []; state.manual = {}; state.essay = {}; state.adj = {}; }
+  if (!same) { ortaqAllowDel(); state.scans = []; state.manual = {}; state.essay = {}; state.adj = {}; }
   state.tab = 'setup'; saveNow(); renderAll(); window.scrollTo({ top: 0 });
   toast('Quraşdırma və açarlar linkdən yükləndi', 5000);
 }
@@ -4227,6 +4764,7 @@ renderAll();
 window.addEventListener('hashchange', applyKeyLink);
 applyKeyLink();
 canliInit();
+ortaqInit();
 })();
 
 </script>

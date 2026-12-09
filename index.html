@@ -2314,7 +2314,7 @@ function viewSetup() {
 
   // quruluş
   const presetS = h('select', { onchange: e => { changeStructure(presetMut(e.target.value)); } },
-    ['blok', 'dimblok', 'buraxilis9', 'buraxilis'].map(k => h('option', { value: k, selected: c.preset === k }, O.PRESETS[k].label)),
+    ['dimblok', 'buraxilis9'].map(k => h('option', { value: k, selected: c.preset === k }, O.PRESETS[k].label)),
     h('option', { value: 'custom', selected: c.preset === 'custom' }, 'Xüsusi (özüm quraram)'));
   const penS = h('select', { onchange: e => { c.penalty = e.target.value === '1'; save(); renderAll(); } },
     h('option', { value: 1, selected: c.penalty }, 'Hər 4 yanlış 1 düzü silir (blok)'), h('option', { value: 0, selected: !c.penalty }, 'Yanlış cavab bal aparmır (buraxılış)'));

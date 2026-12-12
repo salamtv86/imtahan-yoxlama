@@ -191,6 +191,7 @@ table.t.cmp td.dtc{white-space:normal;overflow-wrap:anywhere}
   </div>
   <nav class="tabs" id="tabs"></nav>
 </header>
+<div class="wrap" id="sinifBar" style="padding:12px 16px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"></div>
 <div class="wrap"><main id="main"></main></div>
 <noscript><p style="padding:20px">Bu səhifənin işləməsi üçün brauzerdə JavaScript aktiv olmalıdır.</p></noscript>
 <script>
@@ -1729,6 +1730,92 @@ G.OMR = {
 };
 })(typeof window !== 'undefined' ? window : globalThis);
 
+</script>
+<script>
+/* ===== Sinif profilleri: her sinif ucun ayri cfg/neticeler/ortaq-baza (elave, ayri qat, esas kodu deyismir) ===== */
+(function () {
+  'use strict';
+  var LS_KEY = 'blok_omr_v1';
+  var ORTAQ_LS = 'blok_omr_ortaq_v1';
+  var REG_KEY = 'blok_sinif_reg_v1';
+  var ACT_KEY = 'blok_sinif_active_v1';
+
+  function slot(base, name) { return base + '::' + name; }
+  function getReg() { try { var r = JSON.parse(localStorage.getItem(REG_KEY) || '[]'); return Array.isArray(r) ? r : []; } catch (e) { return []; } }
+  function setReg(r) { localStorage.setItem(REG_KEY, JSON.stringify(r)); }
+  function getActive() { return localStorage.getItem(ACT_KEY) || ''; }
+  function setActive(n) { localStorage.setItem(ACT_KEY, n); }
+  function copyKey(from, to) {
+    var v = localStorage.getItem(from);
+    if (v === null) { localStorage.removeItem(to); } else { localStorage.setItem(to, v); }
+  }
+  function flushActive() {
+    var cur = getActive();
+    if (cur) { copyKey(LS_KEY, slot(LS_KEY, cur)); copyKey(ORTAQ_LS, slot(ORTAQ_LS, cur)); }
+  }
+  function ensureActivated() {
+    var reg = getReg();
+    if (!reg.length) {
+      var name = '11-ci sinif (buraxılış)';
+      reg = [name];
+      setReg(reg);
+      setActive(name);
+      copyKey(LS_KEY, slot(LS_KEY, name));
+      copyKey(ORTAQ_LS, slot(ORTAQ_LS, name));
+      return;
+    }
+    var active = getActive();
+    if (!active || reg.indexOf(active) < 0) { active = reg[0]; setActive(active); }
+    copyKey(slot(LS_KEY, active), LS_KEY);
+    copyKey(slot(ORTAQ_LS, active), ORTAQ_LS);
+  }
+  function switchTo(name) {
+    if (name === getActive()) return;
+    var sel = document.getElementById('sinifSelect'); if (sel) sel.disabled = true;
+    var btn = document.getElementById('sinifNewBtn'); if (btn) btn.disabled = true;
+    setTimeout(function () {
+      flushActive();
+      setActive(name);
+      copyKey(slot(LS_KEY, name), LS_KEY);
+      copyKey(slot(ORTAQ_LS, name), ORTAQ_LS);
+      location.reload();
+    }, 500);
+  }
+  function createClass(name) {
+    name = (name || '').trim();
+    if (!name) return;
+    var reg = getReg();
+    if (reg.indexOf(name) < 0) { reg.push(name); setReg(reg); }
+    switchTo(name);
+  }
+
+  ensureActivated();
+  window.SINIF = { list: getReg, active: getActive, switchTo: switchTo, createClass: createClass };
+
+  function renderBar() {
+    var bar = document.getElementById('sinifBar');
+    if (!bar) return;
+    var reg = getReg(), active = getActive();
+    bar.innerHTML = '';
+    var lbl = document.createElement('strong'); lbl.textContent = 'Sinif:'; bar.appendChild(lbl);
+    var sel = document.createElement('select'); sel.id = 'sinifSelect'; sel.style.width = 'auto'; sel.style.minWidth = '200px';
+    reg.forEach(function (name) {
+      var opt = document.createElement('option'); opt.value = name; opt.textContent = name;
+      if (name === active) opt.selected = true;
+      sel.appendChild(opt);
+    });
+    sel.addEventListener('change', function () { switchTo(sel.value); });
+    bar.appendChild(sel);
+    var btn = document.createElement('button'); btn.type = 'button'; btn.id = 'sinifNewBtn'; btn.className = 'btn'; btn.textContent = '+ Yeni sinif';
+    btn.addEventListener('click', function () {
+      var name = prompt('Yeni sinfin adi (meselen: 10-cu sinif):');
+      if (name) createClass(name);
+    });
+    bar.appendChild(btn);
+  }
+
+  if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', renderBar); } else { renderBar(); }
+})();
 </script>
 <script>
 (function () {

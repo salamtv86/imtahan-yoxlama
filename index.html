@@ -220,6 +220,9 @@ const WBN = { w: 3, e: 12, max: 26 };        // yazı xanaları: yazılı tapş�
 const FONT = '"Segoe UI",Arial,Helvetica,"DejaVu Sans","Liberation Sans",sans-serif';
 const T_MARK = 0.22, T_WEAK = 0.12;
 const FLX = [124, 152];                      // xarici dil dairələrinin x mövqeyi (mm)
+const MKX0 = 150, MKXS = 3.9, MKY = 3.4, MKR = 1.45;   // məktəb kodu: 3 rəqəm × 0-9 sıx cədvəl (DİM kartındakı kodlaşdırılan cədvəl üslubunda, rəqəm dairənin içində)
+const SFX = [163, 176];                      // sinif (10/11) dairələrinin x mövqeyi (mm)
+const SFL = ['10', '11'];
 /* DİM tipli kart (bir səhifədə 90 tapşırıq): Ad/Soyad hərf cədvəli, 7 rəqəmli iş nömrəsi, variant A/B, sinif, qrup, alt qrup, bölmə */
 const AZL = ['A', 'B', 'C', 'Ç', 'D', 'E', 'Ə', 'F', 'G', 'Ğ', 'H', 'X', 'I', 'İ', 'J', 'K', 'Q', 'L', 'M', 'N', 'O', 'Ö', 'P', 'R', 'S', 'Ş', 'T', 'U', 'Ü', 'V', 'Y', 'Z'];   // Azərbaycan əlifbası (kartdakı sıra)
 const SYMD = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', ','];       // kartın kodlaşdırılan cədvəli: 10 rəqəm və vergül
@@ -233,6 +236,8 @@ const range = n => Array.from({ length: n }, (_, i) => i);
    hər dilin açarı ayrıdır (açarın .alt hissəsi 2-ci dilin açarıdır). fl.on = false olarsa bu seçim yoxdur. */
 const FLN = ['İngilis dili', 'Rus dili'];
 const FLT = 'Xarici dil';
+const ORG1 = 'Gəncə-Daşkəsən Regional Təhsil İdarəsi';
+const ORG2 = 'Yeni təmayül tədris modeli';
 const PRESETS = {
   blok: { label: 'Blok imtahanı (II mərhələ)', name: 'Blok imtahanı', penalty: true, clampZero: true, wb: { on: false, w: [3, 3, 3], e: 12 },
     subjects: [{ pat: 'C22 K5 W3', from: 1 }, { pat: 'C22 K5 W3', from: 1 }, { pat: 'C22 K5 W3', from: 1 }] },
@@ -288,7 +293,7 @@ function defaultCfg() {
     nOpt: 5, multi: 'wrong', penalty: p.penalty, clampZero: p.clampZero, essayMax: 5,
     fl: { on: false, n: FLN.slice() },
     wb: { on: false, w: range(NS).map(() => WBN.w), e: WBN.e },     // yazı xanaları (açıq tapşırıqların cavabı üçün sətirli səhifələr)
-    keys: {}, roster: {}
+    keys: {}, roster: {}, schoolCodes: []        // məktəb kodu (3 rəqəm) → məktəbin adı
   };
 }
 const isNorm = c => !!(c && c.subjects && c.subjects[0] && c.subjects[0].nC != null);
@@ -335,7 +340,15 @@ function normalizeCfg(c) {
   c.clampZero = old ? true : !!c.clampZero;   // DİM düsturu: qapalı hissənin balı mənfi çıxarsa 0 götürülür
   c.keys = c.keys || {};
   c.roster = c.roster || {};
+  c.schoolCodes = (Array.isArray(c.schoolCodes) ? c.schoolCodes : [])
+    .map(x => ({ code: String((x && x.code) || '').replace(/\D/g, '').slice(0, 3), name: String((x && x.name) || '').replace(/\s+/g, ' ').trim().slice(0, 100) }))
+    .filter(x => x.code);
   return c;
+}
+function schoolName(cfg, code) {        // 3 rəqəmli məktəb kodunu adına çevirir (tapılmasa kodun özünü qaytarır)
+  if (!code) return '';
+  const f = (cfg.schoolCodes || []).find(x => x.code === code);
+  return f ? f.name : code;
 }
 function emptyKey(cfg) {
   const sj = (isNorm(cfg) ? cfg : normalizeCfg(cfg)).subjects;
@@ -621,6 +634,7 @@ function buildPages(cfg) {
 const upAz = t => String(t).replace(/i/g, 'İ').replace(/ı/g, 'I').toUpperCase();
 function writePage(cfg, pn, np, wp) {
   const P = { groups: [], texts: [], cells: [], lines: [], rects: [], write: true };
+  orgHeader(P);
   P.texts.push({ x: 24, y: 26, s: 4.2, b: 1, t: (cfg.name || 'İmtahan') + ' — cavab vərəqi (yazı hissəsi)', max: 135 });
   P.texts.push({ x: 186, y: 26, s: 3.4, b: 1, a: 'r', t: 'Səhifə ' + pn + '/' + np });
   P.texts.push({ x: 24, y: 31.2, s: 2.5, t: 'Açıq tapşırıqların cavabını nömrəsinə uyğun xanada qara və ya tünd göy qələmlə aydın yazın. Bu səhifədə dairə boyamayın.', max: 162 });
@@ -651,7 +665,11 @@ function writePage(cfg, pn, np, wp) {
   return P;
 }
 
+function orgHeader(P) {        // regional idarə + model adı: üst kənarın düzləndirmə nişanları (y 12-16) ilə başlığın (y 22.6-dan) arasında, tək sətirdə
+  P.texts.push({ x: 105, y: 20, s: 2.6, b: 1, a: 'c', t: ORG1 + '  ·  ' + ORG2, max: 170 });
+}
 function header(P, pn, cfg, np) {
+  orgHeader(P);
   P.texts.push({ x: 24, y: 26, s: 4.2, b: 1, t: (cfg.name || 'İmtahan') + ' — cavab vərəqi', max: 135 });
   P.texts.push({ x: 186, y: 26, s: 3.4, b: 1, a: 'r', t: 'Səhifə ' + pn + '/' + np });
   P.texts.push({ x: 24, y: 31.2, s: 2.5, t: 'Cavabları qara qələm və ya yumşaq karandaşla dairəni tam boyayaraq işarələyin. Səhv işarəni silgi ilə təmiz silin.', max: 162 });
@@ -669,6 +687,23 @@ function header(P, pn, cfg, np) {
     P.texts.push({ x: 100, y: 54.8, s: 3, b: 1, t: 'Xarici dil' });
     cfg.fl.n.forEach((nm, i) => P.texts.push({ x: FLX[i] + 4.2, y: 54.8, s: 2.8, t: nm, max: 24 }));
     P.groups.push({ t: 'fl', bub: FLX.map(x => ({ x, y: 53.8, r: 2.6 })) });
+  }
+  if (pn === 1) {          // məktəb kodu (3 rəqəm, hər biri 0-9) və sinif (10/11): şagird özü boyayır, boş sağ zolaqda
+    P.texts.push({ x: 150, y: 37.5, s: 3, b: 1, t: 'Məktəb kodu (3 rəqəm)', max: 44 });
+    for (let i = 0; i < 3; i++) {
+      const y = 42 + MKY * i;
+      P.groups.push({
+        t: 'mk', a: i, bub: range(10).map(j => {
+          const b = { x: MKX0 + MKXS * j, y, r: MKR };
+          P.texts.push({ x: b.x, y: b.y + MKR * 0.35, s: MKR, a: 'c', t: String(j), c: '#c4c4c4' });
+          return b;
+        })
+      });
+    }
+
+    P.texts.push({ x: 152, y: 60.3, s: 2.8, b: 1, t: 'Sinif' });
+    SFX.forEach((x, i) => P.texts.push({ x: x + 3.6, y: 60.3, s: 2.3, t: SFL[i] }));
+    P.groups.push({ t: 'sf', bub: SFX.map(x => ({ x, y: 59.3, r: 2.1 })) });
   }
   P.texts.push({ x: 100, y: 61, s: 2.4, t: 'Səhifə kodu' });
   P.cells = CELLS.map((c, i) => ({ x: c.x, y: c.y, s: c.s, on: CODE[pn][i] }));
@@ -1395,6 +1430,8 @@ function readSheet(img, cfg, opts) {
   if (isDim) res.dim = true;
   const nId = P.groups.reduce((a, g) => a + (g.t === 'id' ? 1 : 0), 0) || IDD;
   const idd = Array(nId).fill(null);
+  const nMk = P.groups.reduce((a, g) => a + (g.t === 'mk' ? 1 : 0), 0) || 3;
+  const mkd = Array(nMk).fill(null);
   const nmc = [Array(DIM.nameCols).fill(''), Array(DIM.nameCols).fill('')], info = {};      // DİM tipli kart: Ad/Soyad hərfləri, sinif/qrup/alt qrup/bölmə
   const weak = [], multiC = [], multiW = [], multiCd = [];
   const SJ = cfg.subjects;
@@ -1416,6 +1453,14 @@ function readSheet(img, cfg, opts) {
       res.lang = d.sel.length === 1 ? d.sel[0] : d.sel.length > 1 ? -2 : -1;
       if (d.sel.length > 1) flags.push({ lv: 'e', m: 'Xarici dil: iki dairə işarələnib' });
       else if (d.weak || (d.sel.length === 1 && d.mx < T_MARK + 0.06)) weak.push('xarici dil');
+    } else if (g.t === 'mk') {
+      if (d.sel.length === 1) mkd[g.a] = d.sel[0];
+      else if (d.sel.length > 1) { mkd[g.a] = -2; flags.push({ lv: 'e', m: 'Məktəb kodu: ' + (g.a + 1) + '-ci rəqəmdə bir neçə dairə işarələnib' }); }
+      if (d.weak || (d.sel.length === 1 && d.mx < T_MARK + 0.06)) weak.push('məktəb kodu');
+    } else if (g.t === 'sf') {
+      res.sinifB = d.sel.length === 1 ? [10, 11][d.sel[0]] : d.sel.length > 1 ? -2 : -1;
+      if (d.sel.length > 1) flags.push({ lv: 'e', m: 'Sinif: bir neçə dairə işarələnib' });
+      else if (d.weak || (d.sel.length === 1 && d.mx < T_MARK + 0.06)) weak.push('sinif');
     } else if (g.t === 'cl') {
       closed[g.a][g.b] = d.sel.length === 0 ? -1 : d.sel.length === 1 ? d.sel[0] : -2;
       if (d.sel.length > 1) multiC.push((g.a + 1) + '/' + SJ[g.a].numC[g.b]);
@@ -1450,6 +1495,8 @@ function readSheet(img, cfg, opts) {
   }
   if (idd.every(v => v !== null)) res.id = idd.join('');
   else flags.push({ lv: 'e', m: 'Şagird nömrəsi tam oxunmadı (' + idBad + ' rəqəm sırası boş və ya birdən çox)' });
+  if (mkd.every(v => v != null && v >= 0)) res.schoolCode = mkd.join('');
+  else flags.push({ lv: 'e', m: 'Məktəb kodu tam oxunmadı (3 rəqəmin hamısı dairələnməlidir)' });
   if (loc.page === 1 || isDim) {
     res.closed = closed; res.tf = tf; res.written = written;
     if (cfg.fl && cfg.fl.on && res.lang === -1) flags.push({ lv: 'e', m: 'Xarici dil seçilməyib (' + cfg.fl.n.join(' / ') + ' dairəsi boşdur)' });
@@ -1724,7 +1771,7 @@ function buildPdf(imgs) {
 
 G.OMR = {
   PW, PH, NS, NC, NK, NW, IDD, CCOLS, NSYM, MAXRAW, MAXC, MAXK, MAXW, MAXE, MAXROWS, TFN, TFL, NB, ADJ_VALS, adjOk, WVALS, PRESETS, FENNLER, QRUPLAR, LETTERS, SYM, SYMLBL, CORN, ANCHORS, T_MARK, T_WEAK,
-  FLN, FLT, FLX, WBN, WB, CODE_W, AZL, SYMD, DIMCELLS, DIM, dimWriteSubs, nameFrom, defaultCfg, normalizeCfg, emptyKey, fitKey, effKey, sigOf, pageCount, totalPages, writePlan, writePageCount, writeItems, parsePat, teacherBlock, scoreBlock2, WSLBL, buildPages, renderPage, readSheet, locate, rectify, loadGray,
+  FLN, FLT, FLX, WBN, WB, CODE_W, AZL, SYMD, DIMCELLS, DIM, dimWriteSubs, nameFrom, defaultCfg, normalizeCfg, emptyKey, fitKey, effKey, sigOf, pageCount, totalPages, writePlan, writePageCount, writeItems, parsePat, teacherBlock, scoreBlock2, WSLBL, buildPages, renderPage, readSheet, locate, rectify, loadGray, schoolName,
   measureDbg, debugComps, normCode, parseClosedKey, closedKeyToStr, parseTfKey, tfKeyToStr, tfPoints, scoreStudent, r1,
   buildXlsx, buildPdf, zipStore, crc32, range
 };
@@ -2430,6 +2477,22 @@ function viewSetup() {
       h('div', { class: 'small muted', style: { flex: '1 1 260px' } }, 'Müəllim esseni 0-dan bu ədədə qədər, yarım bal dəqiqliyi ilə qiymətləndirir (məs.: 3,5). Hazır quruluşda 5.')) : null,
     h('p', { class: 'small muted', style: { margin: '6px 0 0' } }, O.teacherBlock(c) ? 'Vərəqin altında yoxlayıcı üçün yazılı bal xanaları olacaq (həm də saytda daxil etmək olar).' : sbInfo() ? 'Vərəqin 2-ci səhifəsinin altında yoxlayıcı üçün ' + sbPhrase() + ' bal dairələri olacaq: müəllim balı dairəni boyayaraq göstərir, sayt onu oxuyur (balları həm də saytda daxil etmək olar).' + (eTotal() && !sbInfo().e ? ' Esse balı bu quruluşda saytda daxil edilir.' : '') : 'Bu quruluşda ' + (eTotal() ? (wTotal() ? 'yazılı və esse balları' : 'esse balını') : 'yazılı balları') + ' saytda daxil edəcəksiniz («Nəticələr» → «' + handLabel() + '»).')));
 
+  // məktəb kodları: cavab vərəqindəki 3 rəqəmli kodu məktəb adına çevirmək üçün siyahı
+  (() => {
+    c.schoolCodes = c.schoolCodes || [];
+    const rows = c.schoolCodes.map((sc, i) => h('div', { class: 'row', style: { marginBottom: '6px', alignItems: 'center', gap: '8px' } },
+      h('input', { type: 'text', inputmode: 'numeric', maxlength: 3, value: sc.code, placeholder: '005', style: { width: '56px' }, autocomplete: 'off',
+        onchange: e => { c.schoolCodes[i].code = e.target.value.replace(/\D/g, '').slice(0, 3); save(); renderAll(); } }),
+      h('input', { type: 'text', value: sc.name, placeholder: 'məktəbin adı (məs. Gəncə şəhər 5 nömrəli məktəb)', style: { flex: '1 1 280px' }, autocomplete: 'off',
+        onchange: e => { c.schoolCodes[i].name = e.target.value.slice(0, 100); save(); renderAll(); } }),
+      h('button', { class: 'btn sm', type: 'button', onclick: () => { c.schoolCodes.splice(i, 1); save(); renderAll(); } }, 'Sil')));
+    root.append(h('div', { class: 'card' },
+      h('h2', {}, 'Məktəb kodları'),
+      h('p', { class: 'sub' }, 'Cavab vərəqindəki 3 rəqəmli «Məktəb kodu» xanasının hər dəyərinə bir məktəb adı təyin edin (məs. 005 → Gəncə şəhər 5 nömrəli məktəb). Vərəqi oxuyanda sayt kodu bu siyahıdan tanıyıb məktəbin adını göstərəcək; siyahıda olmayan kod rəqəmlərlə qalacaq.'),
+      rows,
+      h('button', { class: 'btn sm', type: 'button', onclick: () => { c.schoolCodes.push({ code: '', name: '' }); save(); renderAll(); } }, '+ Məktəb əlavə et')));
+  })();
+
   // yazı xanaları (açıq tapşırıqların cavabı üçün sətirli səhifələr)
   if (isDim()) {
     if (wTotal()) root.append(h('div', { class: 'card' },
@@ -2723,13 +2786,14 @@ function refreshCheck() {
     U.summary.append(h('div', { class: 'kpi' }, h('b', {}, n), h('span', {}, l)));
   const rows = sc.slice().reverse().filter(s => { if (!state.chk.problemOnly) return true; const t = scanStatus(s); return t.cls === 'err' || t.cls === 'warn'; });
   const multi = ortaqMulti();
-  const tb = h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Fayl', 'Səhifə', 'Nömrə', 'Ad', 'Variant'].concat(flOn() ? ['Dil'] : [], multi ? ['Kim oxuyub'] : [], ['Vəziyyət', 'Qeyd', '']).map(x => h('th', {}, x)))));
+  const tb = h('table', { class: 't' }, h('thead', {}, h('tr', {}, ['Fayl', 'Səhifə', 'Nömrə', 'Ad', 'Variant', 'Məktəb'].concat(flOn() ? ['Dil'] : [], multi ? ['Kim oxuyub'] : [], ['Vəziyyət', 'Qeyd', '']).map(x => h('th', {}, x)))));
   const body = h('tbody');
   for (const s of rows.slice(0, 700)) {
     const t = scanStatus(s);
     const note = scanNotes(s).join(' · ');
     body.append(h('tr', {},
       h('td', {}, s.file), h('td', {}, s.ok ? s.page : '—'), h('td', {}, s.id || '—'), h('td', { class: 'nmcell' }, s.ok && s.id ? studentName(s.id) : ''), h('td', {}, s.variant || '—'),
+      h('td', {}, s.ok && s.page === 1 && s.schoolCode ? O.schoolName(state.cfg, s.schoolCode) : '—'),
       flOn() ? h('td', {}, s.ok && s.page === 1 ? flName(s.lang) : '—') : null,
       multi ? h('td', { class: 'who' }, ortaqWho(s)) : null,
       h('td', {}, h('span', { class: 'pill ' + t.cls }, t.t)),
@@ -2761,7 +2825,7 @@ async function processFiles(files) {
       else {
         rec = { uid, file: f.name, ts: tsNow, ok: true, page: res.page, id: res.id, variant: res.variant,
           closed: res.closed, tf: res.tf, written: res.written, cc: res.cc, scoresW: res.scoresW || null, scoresE: res.scoresE || null, flags: res.flags, scale: res.scale };
-        if (res.page === 1) { rec.cc = res.dim ? res.cc : null; rec.lang = res.lang == null ? -1 : res.lang; if (res.dim) { rec.dim = true; rec.info = res.info || null; rec.names = res.names || null; } } else { rec.closed = null; rec.tf = null; rec.written = null; }
+        if (res.page === 1) { rec.cc = res.dim ? res.cc : null; rec.lang = res.lang == null ? -1 : res.lang; rec.schoolCode = res.schoolCode || null; rec.sinifB = res.sinifB == null ? -1 : res.sinifB; if (res.dim) { rec.dim = true; rec.info = res.info || null; rec.names = res.names || null; } } else { rec.closed = null; rec.tf = null; rec.written = null; }
         if (res.rect) {
           const cv = document.createElement('canvas'); cv.width = res.rect.w; cv.height = res.rect.h;
           cv.getContext('2d').putImageData(new ImageData(res.rect.data, res.rect.w, res.rect.h), 0, 0);
@@ -2866,6 +2930,8 @@ function openEditor(uid) {
       else if (g.t === 'id') { if (sc.id) circle(g.bub[Number(sc.id[g.a])], '#1f5fd0'); }
       else if (g.t === 'var') { const i = LET.indexOf(sc.variant); if (i >= 0) circle(g.bub[i], '#1f5fd0'); }
       else if (g.t === 'fl') { if (sc.lang === 0 || sc.lang === 1) circle(g.bub[sc.lang], '#1f5fd0'); else if (sc.lang === -2) g.bub.forEach(b => circle(b, '#ffb300')); }
+      else if (g.t === 'mk') { if (sc.schoolCode) circle(g.bub[Number(sc.schoolCode[g.a])], '#1f5fd0'); }
+      else if (g.t === 'sf') { const i = sc.sinifB === 10 ? 0 : sc.sinifB === 11 ? 1 : -1; if (i >= 0) circle(g.bub[i], '#1f5fd0'); else if (sc.sinifB === -2) g.bub.forEach(b => circle(b, '#ffb300')); }
     }
   }
   const form = h('div', { class: 'stack' });
@@ -2874,6 +2940,11 @@ function openEditor(uid) {
     h('option', { value: '' }, '—'), varList().map(x => h('option', { value: x, selected: sc.variant === x }, x)));
   const langS = sc.page === 1 && flOn() ? h('select', { class: 'sm lang', onchange: e => { sc.lang = e.target.value === '' ? -1 : Number(e.target.value); touch(); } },
     h('option', { value: '' }, '—'), c.fl.n.map((nm, k) => h('option', { value: k, selected: sc.lang === k }, nm))) : null;
+  const mkI = sc.page === 1 ? h('input', { type: 'text', maxlength: 3, value: sc.schoolCode || '', inputmode: 'numeric', placeholder: '3 rəqəm', style: { width: '70px' },
+    oninput: e => { const v = e.target.value.replace(/\D/g, ''); e.target.value = v; sc.schoolCode = v.length === 3 ? v : null; touch(); } }) : null;
+  const mkHint = h('span', { class: 'small muted', style: { marginLeft: '6px' } });
+  const sfS = sc.page === 1 ? h('select', { class: 'sm', onchange: e => { sc.sinifB = e.target.value === '' ? -1 : Number(e.target.value); touch(); } },
+    h('option', { value: '' }, '—'), [10, 11].map(k => h('option', { value: k, selected: sc.sinifB === k }, String(k)))) : null;
   const title = h('h2', {}, '');
   const pill = h('span', { class: 'pill' });
   function paintPill() { const t = scanStatus(sc); pill.className = 'pill ' + t.cls; pill.textContent = t.t; }
@@ -2882,6 +2953,8 @@ function openEditor(uid) {
   title.textContent = titleText();
   form.append(h('div', { class: 'row' }, h('div', {}, h('label', { class: 'f' }, 'Şagird nömrəsi'), idI), h('div', {}, h('label', { class: 'f' }, 'Variant'), varS),
     langS ? h('div', {}, h('label', { class: 'f' }, 'Xarici dil'), langS) : null,
+    mkI ? h('div', {}, h('label', { class: 'f' }, 'Məktəb kodu'), mkI, mkHint) : null,
+    sfS ? h('div', {}, h('label', { class: 'f' }, 'Sinif'), sfS) : null,
     h('div', { style: { marginLeft: 'auto' } }, pill)));
   const noIdNote = h('div', { class: 'note err small noidnote' }, 'Şagird nömrəsi yoxdur: yuxarıdakı xanaya ' + idLen() + ' rəqəmli nömrəni yazın. Yazmasanız, bu vərəq «4 · Nəticələr» bölməsində görünməyəcək.');
   form.append(noIdNote);
@@ -2890,6 +2963,7 @@ function openEditor(uid) {
   const paints = [];
   function paintAll() { paints.forEach(f => f()); }
   paints.push(() => { noIdNote.classList.toggle('hide', !!sc.id || !!sc.dup); });
+  if (mkI) paints.push(() => { mkHint.textContent = sc.schoolCode ? O.schoolName(c, sc.schoolCode) : ''; });
   /* soyadı, adı, ata adı, qrup: vərəqin yuxarısındakı əllə yazıya baxıb yazılır; şagirdin hər iki səhifəsi üçün eynidir (nömrəyə bağlıdır) */
   const nameDefs = [['s', 'Soyadı', '1 1 140px'], ['a', 'Adı', '1 1 120px'], ['p', 'Ata adı', '1 1 140px'], ['g', 'Qrup', '0 1 84px']];
   const nameEls = nameDefs.map(([f, lb, flex], i) => {

@@ -772,6 +772,7 @@ function page1(P, cfg) {
           else P.texts.push({ x: x0 + 28, y: y + 1, s: 2.4, a: 'c', t: lab });
           const bx = side === 0 ? [x0 + 12, x0 + 20] : [x0 + 36, x0 + 44];
           P.groups.push({ t: 'tf', a: s, b: L.i, c: j, bub: bx.map(x => ({ x, y, r: 2.4 })) });
+          if (s === 0 && S.numT[L.i] === 4) { P.texts.push({ x: bx[0], y: y + 0.8, s: 2.1, a: 'c', t: '1', c: '#c4c4c4' }, { x: bx[1], y: y + 0.8, s: 2.1, a: 'c', t: '2', c: '#c4c4c4' }); }
         }
         r += 2;
       }

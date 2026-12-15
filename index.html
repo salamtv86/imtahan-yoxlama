@@ -757,7 +757,7 @@ function page1(P, cfg) {
     P.texts.push({ x: x0, y: 80, s: 3.4, b: 1, t: S.name, max: 52 });
     if (!S.rows) continue;
     for (let o = 0; o < cfg.nOpt; o++) P.texts.push({ x: x0 + 12 + 8 * o, y: 86, s: 2.8, a: 'c', t: LETTERS[o] });
-    if (S.nT) P.texts.push({ x: x0, y: 83.2, s: 2.1, gray: 1, t: 'Doğru/yanlış: sol dairə = doğru, sağ dairə = yanlış', max: 52 });
+    if (S.nT) P.texts.push({ x: x0, y: 83.2, s: 2.1, gray: 1, t: 'Sol dairə = 1-ci seçim, sağ dairə = 2-ci seçim', max: 52 });
     let r = 0;
     for (const L of S.lay) {
       if (L.k === 'C') {

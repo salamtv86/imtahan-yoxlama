@@ -207,7 +207,7 @@ const MAXRAW = NC + NK + 2 * NW;            // 33 (blok)
 const MAXC = 28, MAXK = 5, MAXW = 15, MAXE = 5;   // bir fənn üçün vərəqə sığan ən çox qapalı / kodlaşdırılan / yazılı / esse tapşırıq
 const MAXROWS = 28;                          // qapalı cədvəlin sətir sayı (qapalı tapşırıq 1 sətir, doğru/yanlış tapşırığı 2 sətir tutur)
 const TFN = 4;                               // doğru/yanlış tapşırığında bənd sayı
-const TFL = 'abcd';                          // doğru/yanlış tapşırığının bəndlərinin işarəsi: 4.a, 4.b, 4.c, 4.d
+const TFL = '1234';                          // doğru/yanlış tapşırığının bəndlərinin işarəsi: 4.1, 4.2, 4.3, 4.4
 const WVALS = [0, 2, 3, 4, 6];              // yazılı tapşırığın balı altıda bir hissələrlə: 0, 1/3, 1/2, 2/3, 1 (düsturda 2 ilə vurulur)
 const LETTERS = 'ABCDEFGH';
 const SYM = ['-', ',', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
@@ -757,7 +757,7 @@ function page1(P, cfg) {
     P.texts.push({ x: x0, y: 80, s: 3.4, b: 1, t: S.name, max: 52 });
     if (!S.rows) continue;
     for (let o = 0; o < cfg.nOpt; o++) P.texts.push({ x: x0 + 12 + 8 * o, y: 86, s: 2.8, a: 'c', t: LETTERS[o] });
-    if (S.nT) P.texts.push({ x: x0, y: 83.2, s: 2.1, gray: 1, t: 'Sol dairə = 1-ci seçim, sağ dairə = 2-ci seçim', max: 52 });
+    if (S.nT) P.texts.push({ x: x0, y: 83.2, s: 2.1, gray: 1, t: 'Doğru/yanlış: sol dairə = doğru, sağ dairə = yanlış', max: 52 });
     let r = 0;
     for (const L of S.lay) {
       if (L.k === 'C') {
@@ -772,7 +772,6 @@ function page1(P, cfg) {
           else P.texts.push({ x: x0 + 28, y: y + 1, s: 2.4, a: 'c', t: lab });
           const bx = side === 0 ? [x0 + 12, x0 + 20] : [x0 + 36, x0 + 44];
           P.groups.push({ t: 'tf', a: s, b: L.i, c: j, bub: bx.map(x => ({ x, y, r: 2.4 })) });
-          if (s === 0 && S.numT[L.i] === 4) { P.texts.push({ x: bx[0], y: y + 0.8, s: 2.1, a: 'c', t: '1', c: '#c4c4c4' }, { x: bx[1], y: y + 0.8, s: 2.1, a: 'c', t: '2', c: '#c4c4c4' }); }
         }
         r += 2;
       }
@@ -2564,7 +2563,7 @@ function viewSetup() {
       h('div', { class: 'nm' }, title),
       h('div', {},
         S.nC ? [h('label', { class: 'f' }, 'Qapalı cavablar (' + S.nC + ' hərf, boşluqsuz)'), inp, st] : null,
-        S.nT ? [h('label', { class: 'f', style: { marginTop: '10px' } }, 'Doğru/yanlış tapşırıqları: hər tapşırıq üçün 4 hərf, a, b, c, d bəndlərinin sırası ilə (D = doğru, Y = yanlış, məs.: DYYD)'), tfKeys, tfSt] : null,
+        S.nT ? [h('label', { class: 'f', style: { marginTop: '10px' } }, 'Doğru/yanlış tapşırıqları: hər tapşırıq üçün 4 hərf, 1, 2, 3, 4 bəndlərinin sırası ilə (D = doğru, Y = yanlış, məs.: DYYD)'), tfKeys, tfSt] : null,
         S.nK ? [h('label', { class: 'f', style: { marginTop: '10px' } }, isDim() ? 'Kodlaşdırılan cavablar: rəqəm və ya vergüllü (12, 2,5); uyğunluq tapşırığında hər sütun üçün bir hərf (A–E, məs.: BDA)' : 'Kodlaşdırılan cavablar (rəqəm, mənfi və ya vergüllü: 12, -3, 2,5)'), coded] : null,
         !S.nC && !S.nK && !S.nT ? h('div', { class: 'small muted' }, 'Bu fənndə qapalı və ya kodlaşdırılan tapşırıq yoxdur (yalnız yazılı).') : null)));
   }
@@ -2739,7 +2738,7 @@ function viewSheet() {
       np > 1 && isDim() ? h('li', {}, 'Kartın 1-ci səhifəsini tək üzlü çap edin (arxadakı yazı dairələrdən görünməsin). Yazı səhifələri ayrıca vərəqlərdə çıxır.') : null,
       np > 1 && !isDim() ? h('li', {}, 'İki üzlü çap seçsəniz (uzun kənardan çevirmə), 1-ci və 2-ci səhifələr bir vərəqin iki üzündə çıxır' + (nw ? ', yazı səhifələri isə sonrakı vərəqlərdə' : '') + '.') : null,
       sbInfo() ? h('li', {}, 'Yoxlayıcı açıq tapşırığın balını 2-ci səhifənin altındakı dairələrdə qara qələmlə boyayır, sonra vərəqin şəkli çəkilir. Yazılı tapşırıqda dairələr: 0, ⅓, ½, ⅔ və 1 (tam bal)' + (sbInfo().e ? '; esse üçün 0-dan ' + String(c.essayMax).replace('.', ',') + '-ə qədər, yarım ballarla' : '') + '.') : null,
-      tTotal() ? h('li', {}, 'Doğru/yanlış tapşırıqlarının hər bəndində (a, b, c, d) iki dairə var: sol dairə «doğru», sağ dairə «yanlış». Hər bənddə yalnız birini boyayın.') : null)));
+      tTotal() ? h('li', {}, 'Doğru/yanlış tapşırıqlarının hər bəndində (1, 2, 3, 4) iki dairə var: sol dairə «doğru», sağ dairə «yanlış». Hər bənddə yalnız birini boyayın.') : null)));
   root.append(h('div', { class: 'card' }, h('h2', {}, 'Önbaxış'), prev));
   return root;
 }
@@ -3100,7 +3099,7 @@ function openEditor(uid) {
       if (s === 0 && flOn()) paints.push(() => { nameEl.textContent = S.name + ' — ' + (sc.lang === 0 || sc.lang === 1 ? c.fl.n[sc.lang] : 'dil seçilməyib'); });
       cols.append(h('div', {}, nameEl, S.rows ? tb : h('div', { class: 'small muted' }, 'Qapalı tapşırıq yoxdur')));
     }
-    form.append(h('div', { class: 'card' }, h('h3', { style: { marginTop: 0 } }, tTotal() ? 'Qapalı və doğru/yanlış cavablar' : 'Qapalı cavablar'), h('p', { class: 'small muted', style: { margin: '0 0 8px' } }, 'Yaşıl: düz, qırmızı: səhv, yaşıl haşiyə: düzgün cavab (şagird fərqli işarələyibsə). Sarı sətir: 2+ işarə. Düyməyə basaraq cavabı düzəldin; eyni düyməyə təkrar basmaq cavabı boş edir.' + (tTotal() ? ' Doğru/yanlış bəndləri a, b, c, d ilə işarələnir: D = doğru, Y = yanlış.' : '') + ' Sualın yanındakı «düzəliş» seçimi həmin suala əllə bal verir və avtomatik nəticənin əvəzinə keçir («—» = avtomatik).'), cols));
+    form.append(h('div', { class: 'card' }, h('h3', { style: { marginTop: 0 } }, tTotal() ? 'Qapalı və doğru/yanlış cavablar' : 'Qapalı cavablar'), h('p', { class: 'small muted', style: { margin: '0 0 8px' } }, 'Yaşıl: düz, qırmızı: səhv, yaşıl haşiyə: düzgün cavab (şagird fərqli işarələyibsə). Sarı sətir: 2+ işarə. Düyməyə basaraq cavabı düzəldin; eyni düyməyə təkrar basmaq cavabı boş edir.' + (tTotal() ? ' Doğru/yanlış bəndləri 1, 2, 3, 4 ilə işarələnir: D = doğru, Y = yanlış.' : '') + ' Sualın yanındakı «düzəliş» seçimi həmin suala əllə bal verir və avtomatik nəticənin əvəzinə keçir («—» = avtomatik).'), cols));
     if (sc.dim && sc.cc) {
       const colsK = h('div', { class: 'stack' });
       for (let s = 0; s < NS; s++) {

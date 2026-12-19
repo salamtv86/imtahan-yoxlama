@@ -2097,6 +2097,13 @@ function cardNames(id) { const sc = cardScan(id), n = sc && sc.names ? sc.names 
 const cardName = id => { const c = cardNames(id); return [c.s, c.a].filter(Boolean).join(' '); };
 function cardInfo(id) { const sc = cardScan(id); return sc && sc.info ? sc.info : null; }
 const infoText = i => i ? [i.sinif != null ? i.sinif + '-ci sinif' : '', i.qrup != null ? i.qrup + '-ci qrup' : '', i.aq ? 'alt qrup ' + i.aq : '', i.bolme || ''].filter(Boolean).join(', ') : '';
+const infoShort = i => i ? [i.sinif, i.qrup, i.aq].filter(x => x != null && x !== '').join(' · ') : '';
+/* şagirdin qrupu: «Bax/düzəlt»də əllə yazılan «Qrup» xanası, DİM kartında isə kartdan oxunan sinif/qrup/alt qrup (nəticələri və Excel-i qruplara görə sıralamaq üçün) */
+function grpKeyOf(r) { return r.nm.g || (isDim() ? infoShort(cardInfo(r.id)) : '') || ''; }
+/* cari quruluşun hansı DİM ixtisas qrupuna uyğun gəldiyini tapır («İxtisas qrupu» siyahısından seçilibsə): sinif profili + bu, nəticələrdə/Excel-də «hansı sinif, hansı qrup» yazmaq üçün işlənir */
+function matchedQrup(c) { return (!c.fl.on && c.preset !== 'buraxilis' && c.preset !== 'buraxilis9') ? O.QRUPLAR.find(g => g.subs.every((x, i) => c.subjects[i] && c.subjects[i].name === x[0] && Math.abs(c.subjects[i].coef - x[1]) < 1e-9)) : null; }
+function activeSinif() { try { return (typeof SINIF !== 'undefined' && SINIF.active) ? SINIF.active() : ''; } catch (e) { return ''; } }
+function sinifQrupLabel(c) { const g = matchedQrup(c), sn = activeSinif(); return [sn, g ? g.label : ''].filter(Boolean).join(' · '); }
 function nameParts(id) {
   const o = rawParts(id);
   if (isDim()) { const c = cardNames(id); if (!o.s && c.s) o.s = c.s; if (!o.a && c.a) o.a = c.a; }
@@ -2406,7 +2413,7 @@ function viewSetup() {
   // DİM-2023 blok: ixtisas qrupu (fənlər + çəki əmsalları) və hər fənn üçün siyahıdan seçim; buraxılış quruluşlarında yoxdur
   const grpOn = !c.fl.on && c.preset !== 'buraxilis' && c.preset !== 'buraxilis9';
   const cf = x => String(x).replace('.', ',');
-  const curGrp = grpOn ? O.QRUPLAR.find(g => g.subs.every((x, i) => c.subjects[i].name === x[0] && Math.abs(c.subjects[i].coef - x[1]) < 1e-9)) : null;
+  const curGrp = grpOn ? matchedQrup(c) : null;
   const grpS = h('select', { class: 'grpsel', onchange: e => {
     const g = O.QRUPLAR.find(x => x.id === e.target.value); if (!g) return;
     g.subs.forEach((x, i) => { c.subjects[i].name = x[0]; c.subjects[i].coef = x[1]; });
@@ -3973,7 +3980,7 @@ function canliViewer(main, J) {
     let rows = S.st.slice(); const qq = V.q.trim();
     if (qq) { const fq = fold(qq); rows = rows.filter(r => r.i.includes(qq) || fold(r.n + ' ' + r.g).includes(fq)); }
     const nz = x => x == null ? -1 : x;
-    const cmp = { id: (a, b) => a.i.localeCompare(b.i), name: (a, b) => a.n.localeCompare(b.n, 'az'), total: (a, b) => nz(a.t) - nz(b.t), prob: (a, b) => b.s - a.s };
+    const cmp = { id: (a, b) => a.i.localeCompare(b.i), name: (a, b) => a.n.localeCompare(b.n, 'az'), total: (a, b) => nz(a.t) - nz(b.t), prob: (a, b) => b.s - a.s, grp: (a, b) => { const ga = a.g || '', gb = b.g || ''; return (!!ga !== !!gb) ? (ga ? -1 : 1) : (ga.localeCompare(gb, 'az') || a.n.localeCompare(b.n, 'az')); } };
     S.sj.forEach((_, si) => { cmp['s' + si] = (a, b) => nz(a.u[si][4]) - nz(b.u[si][4]); });
     rows.sort((a, b) => V.dir * (cmp[V.sort] || cmp.id)(a, b));
     const th = (k, label, cls, rs) => h('th', { class: 'sortable ' + (cls || ''), rowspan: rs || 2, onclick: () => { if (V.sort === k) V.dir *= -1; else { V.sort = k; V.dir = (k === 'total' || /^s\d/.test(k)) ? -1 : 1; } paintTable(); } }, label + (V.sort === k ? (V.dir > 0 ? ' ▲' : ' ▼') : ''));
@@ -3988,7 +3995,7 @@ function canliViewer(main, J) {
       head = h('thead', {}, hd); span = 4;
       colg = h('colgroup', {}, h('col', { class: 'c-id' }), h('col', {}), h('col', { class: 'c-tot' }), h('col', { class: 'c-st' }));
       for (const r of rows) {
-        const cells = [h('td', {}, r.i), h('td', { class: 'nmcell' }, r.n, r.g ? h('span', { class: 'small muted' }, ' · ' + r.g) : null),
+        const cells = [h('td', {}, r.i), h('td', { class: 'nmcell' }, r.n, r.g ? h('span', { class: 'small muted grptag', title: 'Qrupa görə sırala', onclick: e => { e.stopPropagation(); if (V.sort === 'grp') V.dir *= -1; else { V.sort = 'grp'; V.dir = 1; } paintTable(); } }, ' · ' + r.g) : null),
           h('td', { class: 'n tot' }, r.t == null ? '—' : fmt(r.t), r.t == null ? h('div', { class: 'small muted tsub' }, r.v ? 'açar yoxdur' : 'variant yoxdur') : r.inc ? h('div', { class: 'small muted tsub' }, 'hələlik') : null)];
         cells.push(stCellC(r)); tb.append(rowEl(r, cells, span));
       }
@@ -3997,7 +4004,7 @@ function canliViewer(main, J) {
       S.sj.forEach(s => { h1.append(h('th', { class: 'grp', colspan: 5 }, s.n + ' (×' + String(s.k).replace('.', ',') + ')')); ['Düz', 'Yan.', 'Kod', 'Yaz.', 'Bal'].forEach((x, i) => h2.append(h('th', { class: 'n' + (i === 0 ? ' gl' : '') }, x))); });
       h1.append(th('total', 'Cəmi', 'n gl'), th('prob', 'Vəziyyət')); head = h('thead', {}, h1, h2); span = 4 + S.sj.length * 5 + (S.fl ? 1 : 0);
       for (const r of rows) {
-        const cells = [h('td', {}, r.i), h('td', {}, r.n, r.g ? h('span', { class: 'small muted' }, ' · ' + r.g) : null), h('td', {}, r.v || '—'), S.fl ? h('td', {}, flc(r)) : null];
+        const cells = [h('td', {}, r.i), h('td', {}, r.n, r.g ? h('span', { class: 'small muted grptag', title: 'Qrupa görə sırala', onclick: e => { e.stopPropagation(); if (V.sort === 'grp') V.dir *= -1; else { V.sort = 'grp'; V.dir = 1; } paintTable(); } }, ' · ' + r.g) : null), h('td', {}, r.v || '—'), S.fl ? h('td', {}, flc(r)) : null];
         r.u.forEach(u => cells.push(h('td', { class: 'n gl' }, nv(u[0], fmtW)), h('td', { class: 'n' }, nv(u[1], x => x)), h('td', { class: 'n' }, nv(u[2], x => x)), h('td', { class: 'n' }, nv(u[3], fmtW)), h('td', { class: 'n', style: { fontWeight: 600 } }, nv(u[4], fmt))));
         cells.push(h('td', { class: 'n tot gl' }, r.t == null ? '—' : fmt(r.t)), stCell(r)); tb.append(rowEl(r, cells, span));
       }
@@ -4635,6 +4642,7 @@ function viewResults() {
   const cmp = {
     id: (a, b) => a.id.localeCompare(b.id), name: (a, b) => a.name.localeCompare(b.name, 'az'), total: (a, b) => a.sc.total - b.sc.total,
     prob: (a, b) => (b.hasErr * 2 + b.hasWarn) - (a.hasErr * 2 + a.hasWarn),
+    grp: (a, b) => { const ga = grpKeyOf(a), gb = grpKeyOf(b); return (!!ga !== !!gb) ? (ga ? -1 : 1) : (ga.localeCompare(gb, 'az') || a.name.localeCompare(b.name, 'az')); },
   };
   for (let s = 0; s < NS; s++) cmp['s' + s] = (a, b) => a.sc.subj[s].weighted - b.sc.subj[s].weighted;
   const statusTd = r => {
@@ -4642,8 +4650,8 @@ function viewResults() {
     return h('td', { title: r.issues.map(i => i.m).join('\n') }, h('span', { class: 'pill ' + stCls }, r.hasErr ? 'Yoxla' : r.hasWarn ? 'Diqqət' : 'OK'), r.sc.incomplete ? h('span', { class: 'small muted' }, (r.sc.subj.some(x => x.wMissing) ? ' yazılı?' : '') + (r.sc.subj.some(x => x.eMissing) ? ' esse?' : '') + (r.sc.langMissing ? ' dil?' : '')) : null,
         r.sc.adjN ? h('span', { class: 'small adjmark', title: 'Əllə bal düzəlişi: ' + adjSummary(canonId(r.id)) }, ' ✎' + r.sc.adjN) : null);
   };
-  const infoShort = i => i ? [i.sinif, i.qrup, i.aq].filter(x => x != null && x !== '').join(' · ') : '';
-  const grpTag = r => { const t = r.nm.g || (isDim() ? infoShort(cardInfo(r.id)) : ''); return t ? h('span', { class: 'small muted' }, ' · ' + t) : null; };
+  const sortGrp = () => { if (state.res.sort === 'grp') state.res.dir *= -1; else { state.res.sort = 'grp'; state.res.dir = 1; } paintTable(); };
+  const grpTag = r => { const t = grpKeyOf(r); return t ? h('span', { class: 'small muted grptag', title: 'Qrupa görə sırala', onclick: e => { e.stopPropagation(); sortGrp(); } }, ' · ' + t) : null; };
   const sheetTd = r => h('td', {}, r.p1 ? h('button', { class: 'btn sm', onclick: () => openEditor(r.p1.uid) }, '1') : null, ' ', r.p2 ? h('button', { class: 'btn sm', onclick: () => openEditor(r.p2.uid) }, '2') : null);
   function paintTable() {
     let rows = all.slice();
@@ -4697,8 +4705,10 @@ function viewResults() {
     h('div', { class: 'row', style: { marginBottom: '10px' } }, h('h2', { style: { margin: 0 } }, 'Şagirdlərin balları'), q,
       h('div', { style: { marginLeft: 'auto' }, class: 'row' },
         hasW || hasE ? h('button', { class: 'btn primary', onclick: openWritten }, handLabel()) : null,
+        all.some(r => grpKeyOf(r)) ? h('button', { class: 'btn', onclick: sortGrp }, 'Qrupa görə sırala' + (state.res.sort === 'grp' ? (state.res.dir > 0 ? ' ▲' : ' ▼') : '')) : null,
         h('button', { class: 'btn', onclick: () => exportXlsx(all) }, 'Excel yüklə (.xlsx)'),
         h('button', { class: 'btn', 'data-view': compact ? 'full' : 'short', onclick: () => { state.res.compact = !compact; renderAll(); } }, compact ? 'Ətraflı cədvəl' : 'Qısa cədvəl'))),
+    sinifQrupLabel(c) ? h('p', { class: 'small muted', style: { margin: '0 0 8px', fontWeight: 600 } }, sinifQrupLabel(c)) : null,
     hasW || hasE ? (compact ? null : h('p', { class: 'small muted partnote', style: { margin: '0 0 8px' } }, 'Cəmi bal yazılı və esse balı olmadan da göstərilir («hələlik» = bu ballar hələ daxil edilməyib). «' + handLabel() + '» düyməsi ilə yazdıqca bal yenilənir.')) : null,
     compact ? h('p', { class: 'small muted', style: { margin: '0 0 8px' } }, (hasW || hasE ? 'Cəmi bal yazılı və esse balı olmadan da göstərilir («hələlik» = bu ballar hələ daxil edilməyib); «' + handLabel() + '» ilə yazdıqca yenilənir. ' : '') + 'Sətrə basıb vərəqə baxa bilərsiniz. Düz/Yan./Kod/Yaz. sütunları üçün «Ətraflı cədvəl» düyməsini basın.') : h('p', { class: 'small muted', style: { margin: '0 0 8px' } }, 'Düz/Yan. qapalı cavablardır (' + (c.penalty ? 'Y 4-ə bölünüb düzlərdən çıxılır' : 'yanlış cavab bal aparmır') + (tTotal() ? '; Düz-ə doğru/yanlış tapşırıqlarının balı da əlavə olunur: 4 düz bənd = 1, 3 düz bənd = ½' : '') + '), Kod: düz kodlaşdırılan cavab sayı, Yaz.: ' + (wTotal() ? 'yazılı tapşırıqların xalı (markerin balı × 2, müəllim verir)' : '') + (wTotal() && eTotal() ? ' və ' : '') + (eTotal() ? 'esse balı (müəllim verir)' : '') + (wTotal() || eTotal() ? '' : 'yazılı tapşırıqların xalı') + ', Bal: fənnin nisbi balı (0–100) əmsala vurulmuş. Sətrə basıb vərəqə baxa və düzəliş edə bilərsiniz.'),
     tblHold));
@@ -4804,7 +4814,8 @@ async function exportXlsx(all) {
   const head = [H('Nömrə')].concat(nameHead, [H('Variant')], xF ? [H('Xarici dil')] : []);
   c.subjects.forEach(s => ['Düz (qapalı)', 'Yanlış (qapalı)', 'Boş (qapalı)'].concat(xT ? ['Doğru/yanlış balı'] : [], ['Kod düz', 'Yazılı bal'], xE ? ['Esse balı'] : [], ['Fənn balı']).forEach(x => head.push(H(s.name + ' · ' + x))));
   head.push(H('Cəmi bal'), H('Qeyd'));
-  const sorted = all.slice().sort((a, b) => a.id.localeCompare(b.id));
+  /* Qrupu olan şagirdlər qrupa görə (sonra nömrəyə görə) qruplaşdırılır; qrupsuzlar axırda, köhnə kimi nömrəyə görə */
+  const sorted = all.slice().sort((a, b) => { const ga = grpKeyOf(a), gb = grpKeyOf(b); if (!!ga !== !!gb) return ga ? -1 : 1; return (ga.localeCompare(gb, 'az') || a.id.localeCompare(b.id)); });
   const rows = [head];
   for (const r of sorted) {
     const row = [r.id].concat(nameRow(r), [r.variant || ''], xF ? [flCell(r)] : []);
@@ -4865,7 +4876,8 @@ async function exportXlsx(all) {
   if (xE) kRows.push([H('Esse maks. bal'), N(c.essayMax)]);
   const sheet4 = { name: 'Açar və parametrlər', rows: kRows, widths: [10, 26, 34, 40, 30] };
   const bytes = O.buildXlsx([sheet1, sheet2, sheet3, sheet4]);
-  const ok = await saveFile(safeName(c.name) + '-neticeler.xlsx', bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  const lbl = sinifQrupLabel(c);
+  const ok = await saveFile(safeName((lbl ? lbl + ' - ' : '') + c.name) + '-neticeler.xlsx', bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   if (ok) toast('Excel faylı hazırdır');
 }
 

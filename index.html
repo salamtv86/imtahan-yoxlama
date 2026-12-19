@@ -4660,46 +4660,75 @@ function viewResults() {
     rows.sort((a, b) => state.res.dir * cmp[state.res.sort](a, b));
     const th = (k, label, cls, rs) => h('th', { class: 'sortable ' + (cls || ''), rowspan: rs || 2, onclick: () => { if (state.res.sort === k) state.res.dir *= -1; else { state.res.sort = k; state.res.dir = (k === 'total' || k.startsWith('s')) ? -1 : 1; } paintTable(); } }, label + (state.res.sort === k ? (state.res.dir > 0 ? ' ▲' : ' ▼') : ''));
     const emptyMsg = () => h('p', { class: 'muted' }, all.length ? 'Axtarışa uyğun şagird yoxdur.' : (noIdScans.length || badScans.length) ? 'Şəkillər yüklənib, amma hələ heç biri nəticəyə düşməyib: nömrəsi oxunmayıb və ya şəkil oxunmayıb (yuxarıdakı xəbərdarlığa baxın).' : 'Hələ nəticə yoxdur. «Yoxlama» bölməsində şəkilləri yükləyin.');
+    /* «Qrupa görə sırala» aktivdirsə: bir cədvəl əvəzinə hər qrup üçün ayrı («ayrı xanada») cədvəl bloku göstərilir */
+    const grouped = state.res.sort === 'grp' && rows.some(r => grpKeyOf(r));
+    const blocksOf = arr => {
+      const out = []; let cur = null;
+      for (const r of arr) { const k = grpKeyOf(r); if (!cur || cur.key !== k) { cur = { key: k, label: k || 'Qrupsuz', items: [] }; out.push(cur); } cur.items.push(r); }
+      return out;
+    };
+    const blockHead = (label, items) => {
+      const totals = items.filter(r => r.sc.hasKey).map(r => r.sc.total);
+      const avg = totals.length ? totals.reduce((a, b) => a + b, 0) / totals.length : null;
+      return h('h3', { style: { margin: '18px 0 6px', fontSize: '15px', paddingTop: '10px', borderTop: '2px solid #e2e8f0' } },
+        label + ' (' + items.length + ' şagird' + (avg != null ? ', orta ' + fmt(avg) : '') + ')');
+    };
     if (compact) {
-      const hd = h('tr', {}, th('id', 'Nömrə', '', 1), th('name', 'Ad', '', 1), th('total', 'Cəmi', 'n', 1), h('th', {}, 'Var.'), flOn() ? h('th', { title: 'Şagirdin vərəqdə seçdiyi xarici dil' }, 'Dil') : null);
-      c.subjects.forEach((S, si) => hd.append(th('s' + si, S.name, 'n subj', 1)));
-      hd.append(th('prob', 'Vəziyyət', '', 1), h('th', {}, 'Vərəq'));
-      const tbc = h('tbody');
-      for (const r of rows) {
-        const noK = !r.sc.hasKey;
-        const tr = h('tr', { class: 'clk', onclick: e => { if (e.target.closest('button')) return; if (r.p1 || r.p2) openEditor((r.p1 || r.p2).uid); else openWritten(); } },
-          h('td', {}, r.id), h('td', { class: 'nmcell' }, r.name, grpTag(r)),
-          h('td', { class: 'n tot' }, noK ? '—' : fmt(r.sc.total), noK ? h('div', { class: 'small muted tsub' }, r.variant ? 'açar yoxdur' : 'variant yoxdur') : r.sc.incomplete ? h('div', { class: 'small muted tsub' }, 'hələlik') : null),
-          h('td', {}, r.variant || '—'), flOn() ? h('td', {}, flName(r.lang)) : null);
-        r.sc.subj.forEach(x => tr.append(h('td', { class: 'n' }, r.sc.hasKey ? fmt(x.weighted) : '—')));
-        tr.append(statusTd(r), sheetTd(r));
-        tbc.append(tr);
-      }
+      const buildTbl = arr => {
+        const hd = h('tr', {}, th('id', 'Nömrə', '', 1), th('name', 'Ad', '', 1), th('total', 'Cəmi', 'n', 1), h('th', {}, 'Var.'), flOn() ? h('th', { title: 'Şagirdin vərəqdə seçdiyi xarici dil' }, 'Dil') : null);
+        c.subjects.forEach((S, si) => hd.append(th('s' + si, S.name, 'n subj', 1)));
+        hd.append(th('prob', 'Vəziyyət', '', 1), h('th', {}, 'Vərəq'));
+        const tbc = h('tbody');
+        for (const r of arr) {
+          const noK = !r.sc.hasKey;
+          const tr = h('tr', { class: 'clk', onclick: e => { if (e.target.closest('button')) return; if (r.p1 || r.p2) openEditor((r.p1 || r.p2).uid); else openWritten(); } },
+            h('td', {}, r.id), h('td', { class: 'nmcell' }, r.name, grouped ? null : grpTag(r)),
+            h('td', { class: 'n tot' }, noK ? '—' : fmt(r.sc.total), noK ? h('div', { class: 'small muted tsub' }, r.variant ? 'açar yoxdur' : 'variant yoxdur') : r.sc.incomplete ? h('div', { class: 'small muted tsub' }, 'hələlik') : null),
+            h('td', {}, r.variant || '—'), flOn() ? h('td', {}, flName(r.lang)) : null);
+          r.sc.subj.forEach(x => tr.append(h('td', { class: 'n' }, r.sc.hasKey ? fmt(x.weighted) : '—')));
+          tr.append(statusTd(r), sheetTd(r));
+          tbc.append(tr);
+        }
+        return h('table', { class: 't cmp' }, h('thead', {}, hd), tbc);
+      };
       tblHold.innerHTML = '';
-      tblHold.append(rows.length ? h('div', { class: 'tblwrap' }, h('table', { class: 't cmp' }, h('thead', {}, hd), tbc)) : emptyMsg());
+      if (!rows.length) { tblHold.append(emptyMsg()); return; }
+      if (grouped) {
+        const wrap = h('div', {});
+        for (const blk of blocksOf(rows)) wrap.append(blockHead(blk.label, blk.items), h('div', { class: 'tblwrap' }, buildTbl(blk.items)));
+        tblHold.append(wrap);
+      } else tblHold.append(h('div', { class: 'tblwrap' }, buildTbl(rows)));
       return;
     }
-    const h1 = h('tr', {}, th('id', 'Nömrə'), th('name', 'Ad'), h('th', { rowspan: 2 }, 'Var.'), flOn() ? h('th', { rowspan: 2, title: 'Şagirdin vərəqdə seçdiyi xarici dil' }, 'Dil') : null);
-    const h2 = h('tr', {});
-    for (let s = 0; s < NS; s++) {
-      h1.append(h('th', { class: 'grp', colspan: 5 }, c.subjects[s].name + ' (×' + String(c.subjects[s].coef).replace('.', ',') + ')'));
-      ['Düz', 'Yan.', 'Kod', 'Yaz.', 'Bal'].forEach((x, i) => h2.append(h('th', { class: 'n' + (i === 0 ? ' gl' : ''), title: [tTotal() ? 'Düz qapalı cavab sayı + doğru/yanlış tapşırıqlarının balı' : 'Düz qapalı cavab sayı', 'Yanlış qapalı cavab sayı', 'Düz kodlaşdırılan cavab sayı', eTotal() ? 'Yazılı tapşırıqların xalı + esse balı' : 'Yazılı tapşırıqların xalı', 'Fənnin nisbi balı (0–100) əmsala vurulmuş'][i] }, x)));
-    }
-    h1.append(th('total', 'Cəmi', 'n gl'), th('prob', 'Vəziyyət'), h('th', { rowspan: 2 }, 'Vərəq'));
-    const tb = h('tbody');
-    for (const r of rows) {
-      const tr = h('tr', { class: 'clk', onclick: e => { if (e.target.closest('button')) return; if (r.p1 || r.p2) openEditor((r.p1 || r.p2).uid); else openWritten(); } },
-        h('td', {}, r.id), h('td', {}, r.name, grpTag(r)), h('td', {}, r.variant || '—'), flOn() ? h('td', {}, flName(r.lang)) : null);
-      r.sc.subj.forEach((x, si) => {
-        const S = c.subjects[si];
-        tr.append(h('td', { class: 'n gl' }, r.p1 && S.rows ? fmtW(x.D + x.Tp) : '—'), h('td', { class: 'n' }, r.p1 && S.nC ? x.Y : '—'), h('td', { class: 'n' }, r.pc && S.nK ? x.K : '—'), h('td', { class: 'n' }, (r.hasW && S.nW) || (r.hasE && S.nE) ? fmtW(x.Wp + x.Ep) : '—'),
-          h('td', { class: 'n', style: { fontWeight: 600 } }, r.sc.hasKey ? fmt(x.weighted) : '—'));
-      });
-      tr.append(h('td', { class: 'n tot gl' }, r.sc.hasKey ? fmt(r.sc.total) : '—'), statusTd(r), sheetTd(r));
-      tb.append(tr);
-    }
+    const buildTblFull = arr => {
+      const h1 = h('tr', {}, th('id', 'Nömrə'), th('name', 'Ad'), h('th', { rowspan: 2 }, 'Var.'), flOn() ? h('th', { rowspan: 2, title: 'Şagirdin vərəqdə seçdiyi xarici dil' }, 'Dil') : null);
+      const h2 = h('tr', {});
+      for (let s = 0; s < NS; s++) {
+        h1.append(h('th', { class: 'grp', colspan: 5 }, c.subjects[s].name + ' (×' + String(c.subjects[s].coef).replace('.', ',') + ')'));
+        ['Düz', 'Yan.', 'Kod', 'Yaz.', 'Bal'].forEach((x, i) => h2.append(h('th', { class: 'n' + (i === 0 ? ' gl' : ''), title: [tTotal() ? 'Düz qapalı cavab sayı + doğru/yanlış tapşırıqlarının balı' : 'Düz qapalı cavab sayı', 'Yanlış qapalı cavab sayı', 'Düz kodlaşdırılan cavab sayı', eTotal() ? 'Yazılı tapşırıqların xalı + esse balı' : 'Yazılı tapşırıqların xalı', 'Fənnin nisbi balı (0–100) əmsala vurulmuş'][i] }, x)));
+      }
+      h1.append(th('total', 'Cəmi', 'n gl'), th('prob', 'Vəziyyət'), h('th', { rowspan: 2 }, 'Vərəq'));
+      const tb = h('tbody');
+      for (const r of arr) {
+        const tr = h('tr', { class: 'clk', onclick: e => { if (e.target.closest('button')) return; if (r.p1 || r.p2) openEditor((r.p1 || r.p2).uid); else openWritten(); } },
+          h('td', {}, r.id), h('td', {}, r.name, grouped ? null : grpTag(r)), h('td', {}, r.variant || '—'), flOn() ? h('td', {}, flName(r.lang)) : null);
+        r.sc.subj.forEach((x, si) => {
+          const S = c.subjects[si];
+          tr.append(h('td', { class: 'n gl' }, r.p1 && S.rows ? fmtW(x.D + x.Tp) : '—'), h('td', { class: 'n' }, r.p1 && S.nC ? x.Y : '—'), h('td', { class: 'n' }, r.pc && S.nK ? x.K : '—'), h('td', { class: 'n' }, (r.hasW && S.nW) || (r.hasE && S.nE) ? fmtW(x.Wp + x.Ep) : '—'),
+            h('td', { class: 'n', style: { fontWeight: 600 } }, r.sc.hasKey ? fmt(x.weighted) : '—'));
+        });
+        tr.append(h('td', { class: 'n tot gl' }, r.sc.hasKey ? fmt(r.sc.total) : '—'), statusTd(r), sheetTd(r));
+        tb.append(tr);
+      }
+      return h('table', { class: 't' }, h('thead', {}, h1, h2), tb);
+    };
     tblHold.innerHTML = '';
-    tblHold.append(rows.length ? h('div', { class: 'tblwrap' }, h('table', { class: 't' }, h('thead', {}, h1, h2), tb)) : emptyMsg());
+    if (!rows.length) { tblHold.append(emptyMsg()); return; }
+    if (grouped) {
+      const wrap = h('div', {});
+      for (const blk of blocksOf(rows)) wrap.append(blockHead(blk.label, blk.items), h('div', { class: 'tblwrap' }, buildTblFull(blk.items)));
+      tblHold.append(wrap);
+    } else tblHold.append(h('div', { class: 'tblwrap' }, buildTblFull(rows)));
   }
   root.append(h('div', { class: 'card' },
     h('div', { class: 'row', style: { marginBottom: '10px' } }, h('h2', { style: { margin: 0 } }, 'Şagirdlərin balları'), q,

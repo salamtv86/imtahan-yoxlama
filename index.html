@@ -2002,7 +2002,7 @@ async function importProjectFile(f, ask) {
 const state = {
   cfg: O.normalizeCfg({}), scans: [], manual: {}, essay: {}, adj: {}, names: {}, tab: 'setup', keyVariant: 'A', keyMsg: null, keyPending: null,
   chk: { problemOnly: false },
-  res: { q: '', sort: 'id', dir: 1, compact: null }
+  res: { q: '', sort: 'id', dir: 1, compact: null, flat: false }
 };
 const thumbs = new Map();
 const IDB = (() => {
@@ -2099,7 +2099,7 @@ function cardInfo(id) { const sc = cardScan(id); return sc && sc.info ? sc.info 
 const infoText = i => i ? [i.sinif != null ? i.sinif + '-ci sinif' : '', i.qrup != null ? i.qrup + '-ci qrup' : '', i.aq ? 'alt qrup ' + i.aq : '', i.bolme || ''].filter(Boolean).join(', ') : '';
 const infoShort = i => i ? [i.sinif, i.qrup, i.aq].filter(x => x != null && x !== '').join(' · ') : '';
 /* şagirdin qrupu: «Bax/düzəlt»də əllə yazılan «Qrup» xanası, DİM kartında isə kartdan oxunan sinif/qrup/alt qrup (nəticələri və Excel-i qruplara görə sıralamaq üçün) */
-function grpKeyOf(r) { return r.nm.g || (isDim() ? infoShort(cardInfo(r.id)) : '') || ''; }
+function grpKeyOf(r) { const raw = r.nm.g || (isDim() ? infoShort(cardInfo(r.id)) : '') || ''; return raw.trim().toLocaleUpperCase('az'); }
 /* cari quruluşun hansı DİM ixtisas qrupuna uyğun gəldiyini tapır («İxtisas qrupu» siyahısından seçilibsə): sinif profili + bu, nəticələrdə/Excel-də «hansı sinif, hansı qrup» yazmaq üçün işlənir */
 function matchedQrup(c) { return (!c.fl.on && c.preset !== 'buraxilis' && c.preset !== 'buraxilis9') ? O.QRUPLAR.find(g => g.subs.every((x, i) => c.subjects[i] && c.subjects[i].name === x[0] && Math.abs(c.subjects[i].coef - x[1]) < 1e-9)) : null; }
 function activeSinif() { try { return (typeof SINIF !== 'undefined' && SINIF.active) ? SINIF.active() : ''; } catch (e) { return ''; } }
@@ -4642,7 +4642,6 @@ function viewResults() {
   const cmp = {
     id: (a, b) => a.id.localeCompare(b.id), name: (a, b) => a.name.localeCompare(b.name, 'az'), total: (a, b) => a.sc.total - b.sc.total,
     prob: (a, b) => (b.hasErr * 2 + b.hasWarn) - (a.hasErr * 2 + a.hasWarn),
-    grp: (a, b) => { const ga = grpKeyOf(a), gb = grpKeyOf(b); return (!!ga !== !!gb) ? (ga ? -1 : 1) : (ga.localeCompare(gb, 'az') || a.name.localeCompare(b.name, 'az')); },
   };
   for (let s = 0; s < NS; s++) cmp['s' + s] = (a, b) => a.sc.subj[s].weighted - b.sc.subj[s].weighted;
   const statusTd = r => {
@@ -4650,8 +4649,8 @@ function viewResults() {
     return h('td', { title: r.issues.map(i => i.m).join('\n') }, h('span', { class: 'pill ' + stCls }, r.hasErr ? 'Yoxla' : r.hasWarn ? 'Diqqət' : 'OK'), r.sc.incomplete ? h('span', { class: 'small muted' }, (r.sc.subj.some(x => x.wMissing) ? ' yazılı?' : '') + (r.sc.subj.some(x => x.eMissing) ? ' esse?' : '') + (r.sc.langMissing ? ' dil?' : '')) : null,
         r.sc.adjN ? h('span', { class: 'small adjmark', title: 'Əllə bal düzəlişi: ' + adjSummary(canonId(r.id)) }, ' ✎' + r.sc.adjN) : null);
   };
-  const sortGrp = () => { if (state.res.sort === 'grp') state.res.dir *= -1; else { state.res.sort = 'grp'; state.res.dir = 1; } paintTable(); };
-  const grpTag = r => { const t = grpKeyOf(r); return t ? h('span', { class: 'small muted grptag', title: 'Qrupa görə sırala', onclick: e => { e.stopPropagation(); sortGrp(); } }, ' · ' + t) : null; };
+  const toggleGrouped = () => { state.res.flat = !state.res.flat; renderAll(); };
+  const grpTag = r => { const t = grpKeyOf(r); return t ? h('span', { class: 'small muted grptag', title: 'Qruplara görə göstər', onclick: e => { e.stopPropagation(); state.res.flat = false; renderAll(); } }, ' · ' + t) : null; };
   const sheetTd = r => h('td', {}, r.p1 ? h('button', { class: 'btn sm', onclick: () => openEditor(r.p1.uid) }, '1') : null, ' ', r.p2 ? h('button', { class: 'btn sm', onclick: () => openEditor(r.p2.uid) }, '2') : null);
   function paintTable() {
     let rows = all.slice();
@@ -4660,12 +4659,13 @@ function viewResults() {
     rows.sort((a, b) => state.res.dir * cmp[state.res.sort](a, b));
     const th = (k, label, cls, rs) => h('th', { class: 'sortable ' + (cls || ''), rowspan: rs || 2, onclick: () => { if (state.res.sort === k) state.res.dir *= -1; else { state.res.sort = k; state.res.dir = (k === 'total' || k.startsWith('s')) ? -1 : 1; } paintTable(); } }, label + (state.res.sort === k ? (state.res.dir > 0 ? ' ▲' : ' ▼') : ''));
     const emptyMsg = () => h('p', { class: 'muted' }, all.length ? 'Axtarışa uyğun şagird yoxdur.' : (noIdScans.length || badScans.length) ? 'Şəkillər yüklənib, amma hələ heç biri nəticəyə düşməyib: nömrəsi oxunmayıb və ya şəkil oxunmayıb (yuxarıdakı xəbərdarlığa baxın).' : 'Hələ nəticə yoxdur. «Yoxlama» bölməsində şəkilləri yükləyin.');
-    /* «Qrupa görə sırala» aktivdirsə: bir cədvəl əvəzinə hər qrup üçün ayrı («ayrı xanada») cədvəl bloku göstərilir */
-    const grouped = state.res.sort === 'grp' && rows.some(r => grpKeyOf(r));
+    /* Qrup məlumatı varsa, avtomatik olaraq bir cədvəl əvəzinə hər qrup üçün ayrı («ayrı xanada») cədvəl bloku göstərilir (düymə ilə tək cədvələ keçmək olar) */
+    const grouped = !state.res.flat && rows.some(r => grpKeyOf(r));
     const blocksOf = arr => {
-      const out = []; let cur = null;
-      for (const r of arr) { const k = grpKeyOf(r); if (!cur || cur.key !== k) { cur = { key: k, label: k || 'Qrupsuz', items: [] }; out.push(cur); } cur.items.push(r); }
-      return out;
+      const map = new Map();
+      for (const r of arr) { const k = grpKeyOf(r); if (!map.has(k)) map.set(k, []); map.get(k).push(r); }
+      const keys = [...map.keys()].sort((ka, kb) => (!!ka !== !!kb) ? (ka ? -1 : 1) : ka.localeCompare(kb, 'az'));
+      return keys.map(k => ({ key: k, label: k || 'Qrupsuz', items: map.get(k) }));
     };
     const blockHead = (label, items) => {
       const totals = items.filter(r => r.sc.hasKey).map(r => r.sc.total);
@@ -4734,8 +4734,9 @@ function viewResults() {
     h('div', { class: 'row', style: { marginBottom: '10px' } }, h('h2', { style: { margin: 0 } }, 'Şagirdlərin balları'), q,
       h('div', { style: { marginLeft: 'auto' }, class: 'row' },
         hasW || hasE ? h('button', { class: 'btn primary', onclick: openWritten }, handLabel()) : null,
-        all.some(r => grpKeyOf(r)) ? h('button', { class: 'btn', onclick: sortGrp }, 'Qrupa görə sırala' + (state.res.sort === 'grp' ? (state.res.dir > 0 ? ' ▲' : ' ▼') : '')) : null,
+        all.some(r => grpKeyOf(r)) ? h('button', { class: 'btn', onclick: toggleGrouped }, state.res.flat ? 'Qruplara görə göstər' : 'Tək cədvəldə göstər') : null,
         h('button', { class: 'btn', onclick: () => exportXlsx(all) }, 'Excel yüklə (.xlsx)'),
+        all.some(r => grpKeyOf(r)) ? h('button', { class: 'btn', onclick: () => exportGroupsPdf(all) }, 'Qrupların PDF-i') : null,
         h('button', { class: 'btn', 'data-view': compact ? 'full' : 'short', onclick: () => { state.res.compact = !compact; renderAll(); } }, compact ? 'Ətraflı cədvəl' : 'Qısa cədvəl'))),
     sinifQrupLabel(c) ? h('p', { class: 'small muted', style: { margin: '0 0 8px', fontWeight: 600 } }, sinifQrupLabel(c)) : null,
     hasW || hasE ? (compact ? null : h('p', { class: 'small muted partnote', style: { margin: '0 0 8px' } }, 'Cəmi bal yazılı və esse balı olmadan da göstərilir («hələlik» = bu ballar hələ daxil edilməyib). «' + handLabel() + '» düyməsi ilə yazdıqca bal yenilənir.')) : null,
@@ -4908,6 +4909,75 @@ async function exportXlsx(all) {
   const lbl = sinifQrupLabel(c);
   const ok = await saveFile(safeName((lbl ? lbl + ' - ' : '') + c.name) + '-neticeler.xlsx', bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   if (ok) toast('Excel faylı hazırdır');
+}
+
+/* hər qrupun nəticəsi: ayrıca PDF (hər qrup öz səhifə(lər)indən başlayır) */
+function pdfDrawText(ctx, x, y, s, t, o) {
+  o = o || {}; let size = s, txt = String(t);
+  const fam = '"Segoe UI",Arial,Helvetica,"DejaVu Sans","Liberation Sans",sans-serif';
+  const font = sz => (o.b ? 'bold ' : '') + sz + 'px ' + fam;
+  ctx.font = font(size);
+  if (o.max) {
+    let w = ctx.measureText(txt).width;
+    if (w > o.max) { size = Math.max(size * 0.62, size * o.max / w); ctx.font = font(size); w = ctx.measureText(txt).width; }
+    while (w > o.max && txt.length > 3) { txt = txt.slice(0, -2); w = ctx.measureText(txt + '…').width; if (w <= o.max) txt += '…'; }
+  }
+  ctx.fillStyle = o.c || (o.gray ? '#666' : '#000');
+  ctx.textAlign = o.a === 'c' ? 'center' : o.a === 'r' ? 'right' : 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(txt, x, y);
+}
+async function exportGroupsPdf(all) {
+  const c = state.cfg, SJL = c.subjects, NSl = SJL.length, PWl = O.PW, PHl = O.PH;
+  const map = new Map();
+  for (const r of all) { const k = grpKeyOf(r); if (!map.has(k)) map.set(k, []); map.get(k).push(r); }
+  const keys = [...map.keys()].sort((ka, kb) => (!!ka !== !!kb) ? (ka ? -1 : 1) : ka.localeCompare(kb, 'az'));
+  const groups = keys.map(k => ({ key: k, label: k || 'Qrupsuz', items: map.get(k).slice().sort((a, b) => a.id.localeCompare(b.id)) }));
+  const marginX = 14, bottom = 284;
+  const colW = { id: 16, nm: 60, vr: 14, tot: 18 };
+  const subjW = Math.max(14, (PWl - 2 * marginX - colW.id - colW.nm - colW.vr - colW.tot) / NSl);
+  const cols = [{ k: 'id', label: 'Nömrə', w: colW.id }, { k: 'nm', label: 'Ad', w: colW.nm }, { k: 'vr', label: 'Var.', w: colW.vr }]
+    .concat(SJL.map((s, i) => ({ k: 's' + i, label: s.name, w: subjW })), [{ k: 'tot', label: 'Cəmi', w: colW.tot }]);
+  const tableTop = 34, rowH = 6.2;
+  const rowsPerPage = Math.max(5, Math.floor((bottom - tableTop) / rowH));
+  const lbl = sinifQrupLabel(c);
+  const pages = [];
+  for (const g of groups) {
+    const totals = g.items.filter(r => r.sc.hasKey).map(r => r.sc.total);
+    const avg = totals.length ? totals.reduce((a, b) => a + b, 0) / totals.length : null;
+    const pageCount = Math.max(1, Math.ceil(g.items.length / rowsPerPage));
+    for (let p = 0; p < pageCount; p++) {
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(PWl * 11.811); cv.height = Math.round(PHl * 11.811);
+      const ctx = cv.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.save(); ctx.scale(11.811, 11.811);
+      pdfDrawText(ctx, marginX, 11, 4, c.name || 'Blok imtahanı', { b: 1, max: PWl - 2 * marginX });
+      if (lbl) pdfDrawText(ctx, marginX, 16.2, 2.6, lbl, { gray: 1, max: PWl - 2 * marginX });
+      pdfDrawText(ctx, marginX, 25.5, 3.4, g.label + ' (' + g.items.length + ' şagird' + (avg != null ? ', orta ' + fmt(avg) : '') + ')' + (pageCount > 1 ? ' — səhifə ' + (p + 1) + '/' + pageCount : ''), { b: 1, max: PWl - 2 * marginX });
+      let x = marginX;
+      cols.forEach(cc => { pdfDrawText(ctx, x + 1.2, tableTop - 1.6, 2.3, cc.label, { b: 1, max: cc.w - 2 }); x += cc.w; });
+      ctx.strokeStyle = '#111'; ctx.lineWidth = 0.35;
+      ctx.beginPath(); ctx.moveTo(marginX, tableTop); ctx.lineTo(PWl - marginX, tableTop); ctx.stroke();
+      const pageItems = g.items.slice(p * rowsPerPage, (p + 1) * rowsPerPage);
+      let y = tableTop + rowH - 1.8;
+      for (const r of pageItems) {
+        x = marginX;
+        const vals = [r.id, r.name, r.variant || '—'].concat(r.sc.subj.map(sj => r.sc.hasKey ? fmt(sj.weighted) : '—'), [r.sc.hasKey ? fmt(r.sc.total) : '—']);
+        vals.forEach((v, i) => { pdfDrawText(ctx, x + 1.2, y, 2.3, v, { max: cols[i].w - 2 }); x += cols[i].w; });
+        y += rowH;
+      }
+      ctx.lineWidth = 0.2;
+      ctx.beginPath(); ctx.moveTo(marginX, tableTop + rowH * pageItems.length + 1.2); ctx.lineTo(PWl - marginX, tableTop + rowH * pageItems.length + 1.2); ctx.stroke();
+      pdfDrawText(ctx, marginX, 291.5, 2, 'v1 · nəticələr · ' + (p + 1) + '/' + pageCount, { gray: 1 });
+      ctx.restore();
+      const blob = await new Promise(res => cv.toBlob(res, 'image/jpeg', 0.92));
+      pages.push({ bytes: new Uint8Array(await blob.arrayBuffer()), w: cv.width, h: cv.height });
+    }
+  }
+  if (!pages.length) { toast('Nəticə yoxdur'); return; }
+  const ok = await saveFile(safeName((lbl ? lbl + ' - ' : '') + c.name) + '-qruplar-neticeler.pdf', O.buildPdf(pages), 'application/pdf');
+  if (ok) toast('PDF faylı hazırdır');
 }
 
 /* ---------- açar linki ----------

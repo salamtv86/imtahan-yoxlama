@@ -1575,6 +1575,33 @@ function normCode(str) {
   if (body === '0') return '0';
   return sign + body;
 }
+/* uyğunluq (kk>0) açarını mövqe-mövqe qruplara ayırır: "A,E,B" → hər mövqe üçün 1 hərf; "AE,BC,D" → bəzi mövqelərdə 1-dən çox düzgün hərf (vergüllə ayrılır).
+   Vergül yoxdursa köhnə format: tam kk simvol, hərəsi bir mövqe (məs. "CAB") — geriyə uyğunluq üçün. Uyğun gəlməzsə null. */
+function matchKeyGroups(keyStr, kk) {
+  const s = String(keyStr == null ? '' : keyStr).trim();
+  if (!s || !kk) return null;
+  if (s.indexOf(',') >= 0) {
+    const parts = s.split(',').map(x => x.toUpperCase().replace(/[^A-E]/g, ''));
+    return (parts.length > 0 && parts.length <= kk && parts.every(p => p.length > 0)) ? parts : null;
+  }
+  const up = s.toUpperCase().replace(/[^A-E]/g, '');
+  return (up.length > 0 && up.length <= kk) ? up.split('') : null;
+}
+/* kodlu/uyğunluq cavabının düzgünlüyü. cc: mövqe-mövqe oxunan cavab arrayı (hər xana: '', hərf, ya da '?').
+   kk=0: sadə (rəqəmli) kodlu cavab, bütün sətir tam uyğun olmalıdır. kk>0: hər mövqe ayrıca yoxlanır,
+   şagirdin həmin mövqedəki tək hərfi açarın o mövqe üçün qəbul etdiyi hərflərdən biri olmalıdır. Açarda kk-dan
+   az mövqe yazılıbsa (açıq/natamam tapşırıq), yalnız açarın göstərdiyi mövqelər yoxlanır — qalanı (kart kk
+   xana olsa belə) hesaba qatılmır, nə yazılıb-yazılmayıb fərq etmir. */
+function codedOk(cc, keyStr, kk) {
+  if (!kk) { const k = normCode(keyStr), a = normCode((cc || []).join('')); return k !== '' && a === k; }
+  const g = matchKeyGroups(keyStr, kk);
+  if (!g) return false;
+  for (let i = 0; i < g.length; i++) {
+    const a = (cc && cc[i]) || '';
+    if (!a || a === '?' || g[i].indexOf(a) < 0) return false;
+  }
+  return true;
+}
 function parseClosedKey(str, nOpt, n) {
   n = n == null ? NC : n;
   const out = Array(n).fill(-1); let bad = 0, count = 0;
@@ -1648,8 +1675,10 @@ function scoreStudent(st, cfg) {
     for (let t = 0; t < S.nK; t++) {
       const o = aj && aj.k ? aj.k[t] : undefined;
       if (adjOk('k', o)) { adjN++; K += o; continue; }
-      const ans = normCode(st.coded ? at(st.coded[s], t, '') : ''), kk = normCode(key && !noLang ? at(key.coded[s], t, '') : '');
-      if (kk !== '' && ans === kk) K++;
+      const kkN = S.kk ? (S.kk[t] || 0) : 0;
+      const keyStr = key && !noLang ? at(key.coded[s], t, '') : '';
+      const cc = st.cc && st.cc[s] && st.cc[s][t] ? st.cc[s][t] : (st.coded ? String(at(st.coded[s], t, '')).split('') : []);
+      if (normCode(keyStr) !== '' && codedOk(cc, keyStr, kkN)) K++;
     }
     for (let t = 0; t < S.nW; t++) {
       const w = st.written ? at(st.written[s], t, -1) : -1;
@@ -1772,7 +1801,7 @@ function buildPdf(imgs) {
 G.OMR = {
   PW, PH, NS, NC, NK, NW, IDD, CCOLS, NSYM, MAXRAW, MAXC, MAXK, MAXW, MAXE, MAXROWS, TFN, TFL, NB, ADJ_VALS, adjOk, WVALS, PRESETS, FENNLER, QRUPLAR, LETTERS, SYM, SYMLBL, CORN, ANCHORS, T_MARK, T_WEAK,
   FLN, FLT, FLX, WBN, WB, CODE_W, AZL, SYMD, DIMCELLS, DIM, dimWriteSubs, nameFrom, defaultCfg, normalizeCfg, emptyKey, fitKey, effKey, sigOf, pageCount, totalPages, writePlan, writePageCount, writeItems, parsePat, teacherBlock, scoreBlock2, WSLBL, buildPages, renderPage, readSheet, locate, rectify, loadGray, schoolName,
-  measureDbg, debugComps, normCode, parseClosedKey, closedKeyToStr, parseTfKey, tfKeyToStr, tfPoints, scoreStudent, r1,
+  measureDbg, debugComps, normCode, matchKeyGroups, codedOk, parseClosedKey, closedKeyToStr, parseTfKey, tfKeyToStr, tfPoints, scoreStudent, r1,
   buildXlsx, buildPdf, zipStore, crc32, range
 };
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -2631,9 +2660,9 @@ function viewSetup() {
     if (S.nC) upd(inp.value);
     const coded = S.nK ? h('div', { class: 'codedkeys' }, range(S.nK).map(t => {
       const kk = S.kk && S.kk[t] || 0;
-      return h('div', {}, h('label', { class: 'f' }, S.numK[t] + '-ci' + (kk ? ' (uyğunluq, ' + kk + ' hərf)' : '')),
-        h('input', { type: 'text', class: kk ? 'mono' : '', value: K.coded[s][t], maxlength: kk || null, placeholder: kk ? 'ABCDE'.slice(0, kk) : '', autocapitalize: kk ? 'characters' : 'off', autocomplete: 'off', spellcheck: 'false',
-          oninput: e => { let v = e.target.value; if (kk) { v = v.toUpperCase().replace(/[^A-E]/g, ''); if (v !== e.target.value) e.target.value = v; } K.coded[s][t] = v; save(); } }));
+      return h('div', {}, h('label', { class: 'f' }, S.numK[t] + '-ci' + (kk ? ' (uyğunluq, ' + kk + ' mövqe)' : '')),
+        h('input', { type: 'text', class: kk ? 'mono' : '', value: K.coded[s][t], maxlength: kk ? kk * 6 : null, placeholder: kk ? 'ABCDE'.slice(0, kk) : '', autocapitalize: kk ? 'characters' : 'off', autocomplete: 'off', spellcheck: 'false',
+          oninput: e => { let v = e.target.value; if (kk) { v = v.toUpperCase().replace(/[^A-E,]/g, ''); if (v !== e.target.value) e.target.value = v; } K.coded[s][t] = v; save(); } }));
     })) : null;
     const tfSt = h('div', { class: 'stat' });
     const tfUpd = () => {
@@ -2649,7 +2678,7 @@ function viewSetup() {
       h('div', {},
         S.nC ? [h('label', { class: 'f' }, 'Qapalı cavablar (' + S.nC + ' hərf, boşluqsuz)'), inp, st] : null,
         S.nT ? [h('label', { class: 'f', style: { marginTop: '10px' } }, 'Doğru/yanlış tapşırıqları: hər tapşırıq üçün 4 hərf, 1, 2, 3, 4 bəndlərinin sırası ilə (D = doğru, Y = yanlış, məs.: DYYD)'), tfKeys, tfSt] : null,
-        S.nK ? [h('label', { class: 'f', style: { marginTop: '10px' } }, isDim() ? 'Kodlaşdırılan cavablar: rəqəm və ya vergüllü (12, 2,5); uyğunluq tapşırığında hər sütun üçün bir hərf (A–E, məs.: BDA)' : 'Kodlaşdırılan cavablar (rəqəm, mənfi və ya vergüllü: 12, -3, 2,5)'), coded] : null,
+        S.nK ? [h('label', { class: 'f', style: { marginTop: '10px' } }, isDim() ? 'Kodlaşdırılan cavablar: rəqəm və ya vergüllü (12, 2,5); uyğunluq tapşırığında hər mövqe üçün bir hərf (A–E, məs.: BDA) — bir mövqenin bir neçə düzgün hərfi varsa, o mövqeni vergüllə ayırıb yazın (məs. AE,B,D). Mənbədə bütün mövqələr verilməyibsə, sadəcə olanları yaz (məs. 4 mövqəli tapşırıqda 3-ü məlumdursa: 1B 2D 3C və ya B,D,C) — qalan mövqe hesaba qatılmır, hər cavab düzgün sayılır' : 'Kodlaşdırılan cavablar (rəqəm, mənfi və ya vergüllü: 12, -3, 2,5)'), coded] : null,
         !S.nC && !S.nK && !S.nT ? h('div', { class: 'small muted' }, 'Bu fənndə qapalı və ya kodlaşdırılan tapşırıq yoxdur (yalnız yazılı).') : null)));
   }
   const km = state.keyMsg;
@@ -3207,8 +3236,10 @@ function openEditor(uid) {
         paints.push(() => {
           const k = key();
           marks.forEach((m, t) => {
-            const kk = k ? O.normCode(k.coded[s][t]) : '', ans = O.normCode(sc.cc[s][t].join(''));
-            m.textContent = !kk ? '' : (ans === kk ? '✓' : (ans ? '✗ ' + kk : '— ' + kk)); m.style.color = ans === kk && kk ? '#17803f' : '#c0332b';
+            const kkN = S.kk[t] || 0;
+            const keyShown = k ? O.normCode(k.coded[s][t]) : '', ans = O.normCode(sc.cc[s][t].join(''));
+            const ok = k ? O.codedOk(sc.cc[s][t], k.coded[s][t], kkN) : false;
+            m.textContent = !keyShown ? '' : (ok ? '✓' : (ans ? '✗ ' + keyShown : '— ' + keyShown)); m.style.color = ok ? '#17803f' : '#c0332b';
           });
         });
         colsK.append(h('div', {}, h('b', {}, S.name), h('div', { class: 'cinp', style: { marginTop: '4px' } }, inps), h('div', { class: 'cinp', style: { marginTop: '2px' } }, marks.map(m => h('div', {}, m))), h('div', { class: 'adjcap' }, 'Bal düzəlişi (— = avtomatik):'), h('div', { class: 'cinp adjrow', style: { marginTop: '2px' } }, adjs.map(a => h('div', {}, a.el)))));
@@ -3234,8 +3265,10 @@ function openEditor(uid) {
       paints.push(() => {
         const k = key();
         marks.forEach((m, t) => {
-          const kk = k ? O.normCode(k.coded[s][t]) : '', ans = O.normCode(sc.cc[s][t].join(''));
-          m.textContent = !kk ? '' : (ans === kk ? '✓' : (ans ? '✗ ' + kk : '— ' + kk)); m.style.color = ans === kk && kk ? '#17803f' : '#c0332b';
+          const kkN = S.kk ? (S.kk[t] || 0) : 0;
+          const keyShown = k ? O.normCode(k.coded[s][t]) : '', ans = O.normCode(sc.cc[s][t].join(''));
+          const ok = k ? O.codedOk(sc.cc[s][t], k.coded[s][t], kkN) : false;
+          m.textContent = !keyShown ? '' : (ok ? '✓' : (ans ? '✗ ' + keyShown : '— ' + keyShown)); m.style.color = ok ? '#17803f' : '#c0332b';
         });
       });
       cols.append(h('div', {}, h('b', {}, S.name), h('div', { class: 'cinp', style: { marginTop: '4px' } }, inps), h('div', { class: 'cinp', style: { marginTop: '2px' } }, marks.map(m => h('div', {}, m))), h('div', { class: 'adjcap' }, 'Bal düzəlişi (— = avtomatik):'), h('div', { class: 'cinp adjrow', style: { marginTop: '2px' } }, adjs.map(a => h('div', {}, a.el)))));
@@ -4852,9 +4885,10 @@ function itemStats(all, v, lang) {      // lang: null = hamısı; 0/1 = yalnız 
       a.forEach((v, j) => { if (v !== kt[j]) x.wr[j]++; });
     }
     if (st.pc) for (let s = 0; s < NS; s++) for (let t = 0; t < SJL[s].nK; t++) {
-      const kk = O.normCode(key.coded[s][t]); if (!kk) continue;
-      const ans = O.normCode(st.pc.cc[s][t].join('')), x = cd[s][t];
-      if (!ans) x.B++; else if (ans === kk) x.D++; else x.Y++;
+      const keyStr = key.coded[s][t]; if (!O.normCode(keyStr)) continue;
+      const kkN = SJL[s].kk ? (SJL[s].kk[t] || 0) : 0;
+      const cc = st.pc.cc[s][t], ans = O.normCode(cc.join('')), x = cd[s][t];
+      if (!ans) x.B++; else if (O.codedOk(cc, keyStr, kkN)) x.D++; else x.Y++;
     }
   }
   return { cl, cd, tf, n, key };

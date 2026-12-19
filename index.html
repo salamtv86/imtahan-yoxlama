@@ -2104,6 +2104,43 @@ function grpKeyOf(r) { const raw = r.nm.g || (isDim() ? infoShort(cardInfo(r.id)
 function matchedQrup(c) { return (!c.fl.on && c.preset !== 'buraxilis' && c.preset !== 'buraxilis9') ? O.QRUPLAR.find(g => g.subs.every((x, i) => c.subjects[i] && c.subjects[i].name === x[0] && Math.abs(c.subjects[i].coef - x[1]) < 1e-9)) : null; }
 function activeSinif() { try { return (typeof SINIF !== 'undefined' && SINIF.active) ? SINIF.active() : ''; } catch (e) { return ''; } }
 function sinifQrupLabel(c) { const g = matchedQrup(c), sn = activeSinif(); return [sn, g ? g.label : ''].filter(Boolean).join(' · '); }
+
+/* ---------- qrup profilləri: DİM blok imtahanında I-IV qrup (və alt qrup) üzrə fənlər/açar fərqli olanda ---------- */
+/* kart üzərində: qrup 1→RK/Rİ (alt qrup K/İ), qrup 2 (alt qrup yoxdur), qrup 3→DT/TC (alt qrup Ə/C), qrup 4 (alt qrup yoxdur) — O.QRUPLAR-dakı 6 ixtisas qrupunun id-si */
+function ensureQp() { if (!state.cfg.qp || typeof state.cfg.qp !== 'object') state.cfg.qp = { on: false, active: [], data: {} }; const qp = state.cfg.qp; if (!Array.isArray(qp.active)) qp.active = []; if (!qp.data || typeof qp.data !== 'object') qp.data = {}; return qp; }
+function qpOn() { return isDim() && !!ensureQp().on; }
+function qpDef(pid) { return O.QRUPLAR.find(g => g.id === pid) || null; }
+/* şagirdin kartdan oxunan qrup+alt qrupuna görə hansı ixtisas qrupuna düşdüyünü tapır */
+function qpProfileIdFor(info) {
+  if (!info || info.qrup == null) return null;
+  const q = info.qrup, a = info.aq;
+  if (q === 1) return a === 'İ' ? 'I-Ri' : a === 'K' ? 'I-RK' : null;
+  if (q === 2) return 'II';
+  if (q === 3) return a === 'C' ? 'III-TC' : a === 'Ə' ? 'III-DT' : null;
+  if (q === 4) return 'IV';
+  return null;
+}
+function ensureQpProfile(pid) {
+  const qp = ensureQp(), g = qpDef(pid);
+  if (!qp.data[pid]) qp.data[pid] = { subjects: state.cfg.subjects.map((s, i) => ({ name: g ? g.subs[i][0] : s.name, coef: g ? g.subs[i][1] : s.coef })), keys: {} };
+  const p = qp.data[pid];
+  if (!Array.isArray(p.subjects) || p.subjects.length !== NS) p.subjects = state.cfg.subjects.map((s, i) => ({ name: g && g.subs[i] ? g.subs[i][0] : s.name, coef: g && g.subs[i] ? g.subs[i][1] : s.coef }));
+  if (!p.keys || typeof p.keys !== 'object') p.keys = {};
+  return p;
+}
+/* bu profilin fənn adı/əmsalı + öz açarları ilə tam normallaşdırılmış cfg (bax/pattern kartın özündədir, ortaq qalır) */
+function effCfgFor(pid) {
+  const prof = ensureQpProfile(pid);
+  const merged = Object.assign({}, state.cfg, {
+    subjects: state.cfg.subjects.map((s, i) => Object.assign({}, s, { name: prof.subjects[i].name, coef: prof.subjects[i].coef })),
+    keys: prof.keys
+  });
+  return O.normalizeCfg(merged);
+}
+function ensureQpKey(pid, v) { const prof = ensureQpProfile(pid); if (!prof.keys[v]) prof.keys[v] = O.emptyKey(effCfgFor(pid)); return prof.keys[v]; }
+function qpKeyFilled(pid, v) { const qp = ensureQp(), prof = pid ? qp.data[pid] : null, k = prof && prof.keys[v]; return !!k && keyHas(k); }
+/* aktiv profillərin siyahısı, O.QRUPLAR sırası ilə (label üçün) */
+function qpActiveList() { const qp = ensureQp(); return O.QRUPLAR.filter(g => qp.active.includes(g.id)); }
 function nameParts(id) {
   const o = rawParts(id);
   if (isDim()) { const c = cardNames(id); if (!o.s && c.s) o.s = c.s; if (!o.a && c.a) o.a = c.a; }
@@ -2250,7 +2287,13 @@ function buildStudents() {
     if (st.p1 && st.p2 && st.p1.variant && st.p2.variant && st.p1.variant !== st.p2.variant) issues.push({ lv: 'e', m: 'Variant iki səhifədə fərqlidir (' + st.p1.variant + ' / ' + st.p2.variant + ')' });
     if (!st.p1) issues.push({ lv: 'w', m: '1-ci səhifə (qapalı cavablar) yüklənməyib' });
     if (!st.p2 && hasCoded() && !isDim()) issues.push({ lv: 'w', m: '2-ci səhifə (kodlaşdırılan cavablar) yüklənməyib' });
+    const info = isDim() ? cardInfo(st.id) : null;
+    const pid = qpOn() ? qpProfileIdFor(info) : null;
     if (!variant) issues.push({ lv: 'e', m: 'Variant məlum deyil' });
+    else if (qpOn()) {
+      if (!pid) issues.push({ lv: 'e', m: 'Qrup/alt qrup naməlum və ya heç bir profilə uyğun gəlmir (kartı yoxlayın)' });
+      else if (!qpKeyFilled(pid, variant)) issues.push({ lv: 'e', m: (qpDef(pid) ? qpDef(pid).label : pid) + ': ' + variant + ' variantının açarı daxil edilməyib' });
+    }
     else if (!keyFilled(variant)) issues.push({ lv: 'e', m: variant + ' variantı üçün açar daxil edilməyib' });
     if (flOn() && st.p1) {
       if (lang !== 0 && lang !== 1) issues.push({ lv: 'e', m: 'Xarici dil məlum deyil: şagird ' + state.cfg.fl.n.join(' / ') + ' dairəsini düzgün işarələməyib. Vərəqi açıb dili seçin.' });
@@ -2266,8 +2309,10 @@ function buildStudents() {
     const essay = effEssay(canonId(st.id), st.p2), hasE = hasAny(essay);
     const pc = isDim() ? (st.p1 && st.p1.cc ? st.p1 : null) : st.p2;        // kodlaşdırılan cavabların oxunduğu səhifə (DİM kartında 1-ci səhifə)
     const data = { variant, lang, closed: st.p1 ? st.p1.closed : null, tf: st.p1 ? st.p1.tf : null, written, coded: pc ? codedStrs(pc) : null, essay, adj: state.adj[canonId(st.id)] || null };
-    const sc = O.scoreStudent(data, state.cfg);
+    const effCfg = pid ? effCfgFor(pid) : state.cfg;
+    const sc = O.scoreStudent(data, effCfg);
     out.push({ id: st.id, name: studentName(st.id), nm: nameParts(st.id), roster: rosterName(st.id), variant, lang, p1: st.p1, p2: st.p2, pc, sc, issues, data, written, hasW, essay, hasE,
+      qp: pid, subjects: effCfg.subjects,
       hasErr: issues.some(i => i.lv === 'e'), hasWarn: issues.some(i => i.lv === 'w') });
   }
   return out;
@@ -2425,6 +2470,32 @@ function viewSetup() {
     h('select', { class: 'fennsel', onchange: e => { const v = e.target.value; if (!v) return; c.subjects[i].name = v; save(); renderAll(); } },
       h('option', { value: '' }, 'Fənn seçin…'),
       O.FENNLER.map(f => h('option', { value: f, selected: c.subjects[i].name === f }, f))));
+  // qrup profilləri: DİM kartında Qrup/Alt qrup bubble-ına görə fənlər fərqli olanda (I-IV qrup, 6 ixtisas kombinasiyası)
+  const qp = isDim() ? ensureQp() : null;
+  const qpToggle = qp ? h('label', { class: 'row small', style: { gap: '8px', alignItems: 'center', marginBottom: '10px' } },
+    h('input', { type: 'checkbox', checked: qp.on, onchange: e => { qp.on = e.target.checked; save(); renderAll(); } }),
+    h('span', {}, 'Bu imtahanda Qrup (DİM I–IV, kartdan oxunan) üzrə fənlər fərqlidir')) : null;
+  const qpProfileRow = g => {
+    const prof = ensureQpProfile(g.id);
+    return h('div', { class: 'card', style: { background: '#f8fafc', padding: '10px', marginBottom: '8px' } },
+      h('div', { style: { fontWeight: 600, fontSize: '13px', marginBottom: '6px' } }, g.label),
+      h('div', { class: 'row', style: { flexWrap: 'wrap' } }, prof.subjects.map((s, i) => h('div', { style: { flex: '1 1 160px' } },
+        h('label', { class: 'f' }, (i + 1) + (i === 2 ? '-cü' : '-ci') + ' fənnin adı'),
+        h('input', { type: 'text', value: s.name, oninput: e => { s.name = e.target.value || g.subs[i][0]; save(); renderAll(); } }),
+        h('label', { class: 'f', style: { marginTop: '4px' } }, 'Əmsal'),
+        h('input', { type: 'text', inputmode: 'decimal', value: String(s.coef).replace('.', ','), autocomplete: 'off',
+          oninput: e => { const v = parseFloat(String(e.target.value).replace(',', '.')); s.coef = v > 0 ? v : 1; save(); } })))));
+  };
+  const qpBlock = qp && qp.on ? h('div', { style: { marginBottom: '12px' } },
+    h('p', { class: 'small muted', style: { margin: '0 0 8px' } }, 'Kartdakı Qrup/Alt qrup dairələrinə görə hər şagird öz qrupunun açarı ilə yoxlanacaq. Bu imtahanda olan qrupları seçin, lazım olsa fənn adını/əmsalını dəyişin. Hər qrupun açarını «Düzgün cavablar» bölməsində ayrıca doldurun.'),
+    O.QRUPLAR.map(g => h('label', { class: 'row small', style: { gap: '8px', marginBottom: '4px' } },
+      h('input', { type: 'checkbox', checked: qp.active.includes(g.id), onchange: e => {
+        if (e.target.checked) { if (!qp.active.includes(g.id)) qp.active.push(g.id); ensureQpProfile(g.id); if (!state.qpProfile) state.qpProfile = g.id; }
+        else { qp.active = qp.active.filter(x => x !== g.id); if (state.qpProfile === g.id) state.qpProfile = qp.active[0] || null; }
+        save(); renderAll();
+      } }),
+      h('span', {}, g.label + ': ' + g.subs.map(x => x[0]).join(', ')))),
+    qpActiveList().map(qpProfileRow)) : null;
   const subjRows = c.subjects.map((s, i) => h('div', { class: 'row', style: { marginBottom: '8px' } },
     i === 0 && c.fl.on
       ? h('div', { style: { flex: '1 1 260px' } }, h('label', { class: 'f' }, '1-ci fənn: xarici dil (şagird vərəqdə seçir). Seçimlərin adı'),
@@ -2442,9 +2513,11 @@ function viewSetup() {
       h('div', {}, h('label', { class: 'f' }, 'İmtahanın adı (vərəqin başlığında çıxır)'), nameI),
       h('div', {}, h('label', { class: 'f' }, 'Qapalı sualın cavab variantları'), isDim() ? h('div', { class: 'small muted', style: { paddingTop: '8px' } }, '5 variant (A, B, C, D, E): DİM kartında belədir') : optS)),
     h('p', { class: 'small muted', style: { margin: '6px 0 12px' } }, 'Variant sayını, fənn adlarını və ya quruluşu dəyişdikdən sonra cavab vərəqini yenidən çap edin.'),
-    grpOn ? h('div', { style: { marginBottom: '12px' } }, h('label', { class: 'f' }, 'İxtisas qrupu (DİM 2023)'), grpS,
-      h('div', { class: 'small muted', style: { marginTop: '4px' } }, 'Qrupu seçəndə fənlər və çəki əmsalları avtomatik yazılır (cəmi 400 bal). Aşağıda hər fənni ayrıca dəyişə bilərsiniz.')) : null,
-    subjRows,
+    qpToggle,
+    qp && qp.on ? qpBlock : [
+      grpOn ? h('div', { style: { marginBottom: '12px' } }, h('label', { class: 'f' }, 'İxtisas qrupu (DİM 2023)'), grpS,
+        h('div', { class: 'small muted', style: { marginTop: '4px' } }, 'Qrupu seçəndə fənlər və çəki əmsalları avtomatik yazılır (cəmi 400 bal). Aşağıda hər fənni ayrıca dəyişə bilərsiniz.')) : null,
+      subjRows],
     h('div', { class: 'grid2', style: { marginTop: '6px' } },
       h('div', {}, h('label', { class: 'f' }, 'Qapalı sualda 2 və daha çox dairə işarələnibsə'), multiS),
       c.penalty
@@ -2528,16 +2601,21 @@ function viewSetup() {
   }
 
   // açar
-  const v = state.keyVariant; const key = ensureKey(v);
-  const seg = h('div', { class: 'seg' }, varList().map(x => h('button', { class: x === v ? 'on' : '', onclick: () => { state.keyVariant = x; save(); renderAll(); } }, x, keyFilled(x) ? h('span', { class: 'dot' }) : null)));
+  if (qp && qp.on && qp.active.length && (!state.qpProfile || !qp.active.includes(state.qpProfile))) state.qpProfile = qp.active[0];
+  const qpPid = qp && qp.on ? state.qpProfile : null;
+  const acfg = qpPid ? effCfgFor(qpPid) : c;
+  const v = state.keyVariant; const key = qpPid ? ensureQpKey(qpPid, v) : ensureKey(v);
+  const kFilled = x => qpPid ? qpKeyFilled(qpPid, x) : keyFilled(x);
+  const seg = h('div', { class: 'seg' }, varList().map(x => h('button', { class: x === v ? 'on' : '', onclick: () => { state.keyVariant = x; save(); renderAll(); } }, x, kFilled(x) ? h('span', { class: 'dot' }) : null)));
+  const profSeg = qp && qp.on ? h('div', { class: 'seg', style: { marginBottom: '8px' } }, qpActiveList().map(g => h('button', { class: g.id === qpPid ? 'on' : '', onclick: () => { state.qpProfile = g.id; save(); renderAll(); } }, g.label))) : null;
   const keyCard = h('div', { class: 'card' },
     h('h2', {}, 'Düzgün cavablar (açar)'),
-    h('p', { class: 'sub' }, 'İmtahanda bir neçə variant varsa, hər variant üçün ayrıca açar daxil edin. Tək variant varsa, yalnız A-nı doldurun: şagird variantı boş buraxsa belə, A açarı götürülür. Qapalı cavabları kitabçadakı qapalı tapşırıqların sırası ilə yazın.' + (c.fl.on ? ' Xarici dil üçün ' + c.fl.n.join(' və ') + ' açarını ayrıca daxil edin: sayt hər şagirdin vərəqdə seçdiyi dilə uyğun açarı götürür. Azərbaycan dili və Riyaziyyatın açarı hamı üçün ortaqdır.' : '')),
-    seg);
+    h('p', { class: 'sub' }, (qp && qp.on ? 'Əvvəlcə qrupu seçin, sonra o qrupun açarını daxil edin: ' : '') + 'İmtahanda bir neçə variant varsa, hər variant üçün ayrıca açar daxil edin. Tək variant varsa, yalnız A-nı doldurun: şagird variantı boş buraxsa belə, A açarı götürülür. Qapalı cavabları kitabçadakı qapalı tapşırıqların sırası ilə yazın.' + (c.fl.on ? ' Xarici dil üçün ' + c.fl.n.join(' və ') + ' açarını ayrıca daxil edin: sayt hər şagirdin vərəqdə seçdiyi dilə uyğun açarı götürür. Azərbaycan dili və Riyaziyyatın açarı hamı üçün ortaqdır.' : '')),
+    profSeg, seg);
   const keyItems = [];
   for (let s = 0; s < NS; s++) {
-    if (s === 0 && c.fl.on) { keyItems.push({ title: 'Xarici dil — ' + c.fl.n[0], S: c.subjects[0], K: key, s: 0 }, { title: 'Xarici dil — ' + c.fl.n[1], S: c.subjects[0], K: key.alt, s: 0 }); }
-    else keyItems.push({ title: c.subjects[s].name, S: c.subjects[s], K: key, s });
+    if (s === 0 && c.fl.on) { keyItems.push({ title: 'Xarici dil — ' + c.fl.n[0], S: acfg.subjects[0], K: key, s: 0 }, { title: 'Xarici dil — ' + c.fl.n[1], S: acfg.subjects[0], K: key.alt, s: 0 }); }
+    else keyItems.push({ title: acfg.subjects[s].name, S: acfg.subjects[s], K: key, s });
   }
   for (const { title, S, K, s } of keyItems) {
     const st = h('div', { class: 'stat' });
@@ -2576,10 +2654,10 @@ function viewSetup() {
   }
   const km = state.keyMsg;
   const keyMsg = h('div', { class: km ? 'note small ' + (km.ok ? 'ok' : 'err') : 'small', style: { marginTop: '10px' } }, km ? km.text : '');
-  const keyFile = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'hide', onchange: async e => { const fs = [...e.target.files]; e.target.value = ''; await readKeyFromSheets(fs, keyMsg); } });
+  const keyFile = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'hide', onchange: async e => { const fs = [...e.target.files]; e.target.value = ''; await readKeyFromSheets(fs, keyMsg, qpPid); } });
   keyCard.append(h('div', { class: 'row', style: { marginTop: '12px' } },
     h('button', { class: 'btn', onclick: () => keyFile.click() }, 'Açarı doldurulmuş vərəqin şəklindən oxu'),
-    h('button', { class: 'btn danger sm', onclick: async () => { if (await askConfirm(v + ' variantının açarı silinsin?')) { delete c.keys[v]; save(); renderAll(); } } }, v + ' açarını sil'), keyFile),
+    h('button', { class: 'btn danger sm', onclick: async () => { if (await askConfirm(v + ' variantının açarı silinsin?')) { if (qpPid) delete ensureQpProfile(qpPid).keys[v]; else delete c.keys[v]; save(); renderAll(); } } }, v + ' açarını sil'), keyFile),
     h('p', { class: 'small muted', style: { margin: '6px 0 0' } }, 'Müəllim bir cavab vərəqini düzgün cavablarla doldurur, hər səhifəsinin şəklini çəkib bura yükləyir. Oxunanları yuxarıda yoxlayın və lazım olsa düzəldin.'),
     keyMsg,
     ...(state.keyPending && flOn() ? [h('div', { class: 'row keypend', style: { marginTop: '8px' } },
@@ -2626,7 +2704,7 @@ function parseRoster(text) {
   }
   return r;
 }
-async function readKeyFromSheets(files, msgEl) {
+async function readKeyFromSheets(files, msgEl, pid) {
   if (!files.length) return;
   msgEl.className = 'note small'; msgEl.textContent = 'Oxunur…';
   const lines = []; let variantSeen = null;
@@ -2641,7 +2719,7 @@ async function readKeyFromSheets(files, msgEl) {
     await sleep(0);
   }
   const v = variantSeen || state.keyVariant;
-  const key = ensureKey(v);
+  const key = pid ? ensureQpKey(pid, v) : ensureKey(v);
   const fl = flOn(), c = state.cfg;
   // xarici dilin 2-ci səhifəsi (kodlaşdırılan cavab) üçün dil eyni dəstdəki 1-ci səhifədən götürülür
   const p1 = results.find(x => x.r.ok && x.r.page === 1 && (x.r.lang === 0 || x.r.lang === 1));
@@ -4675,8 +4753,9 @@ function viewResults() {
     };
     if (compact) {
       const buildTbl = arr => {
+        const sj = (arr[0] && arr[0].subjects) || c.subjects;
         const hd = h('tr', {}, th('id', 'Nömrə', '', 1), th('name', 'Ad', '', 1), th('total', 'Cəmi', 'n', 1), h('th', {}, 'Var.'), flOn() ? h('th', { title: 'Şagirdin vərəqdə seçdiyi xarici dil' }, 'Dil') : null);
-        c.subjects.forEach((S, si) => hd.append(th('s' + si, S.name, 'n subj', 1)));
+        sj.forEach((S, si) => hd.append(th('s' + si, S.name, 'n subj', 1)));
         hd.append(th('prob', 'Vəziyyət', '', 1), h('th', {}, 'Vərəq'));
         const tbc = h('tbody');
         for (const r of arr) {
@@ -4701,10 +4780,11 @@ function viewResults() {
       return;
     }
     const buildTblFull = arr => {
+      const sj = (arr[0] && arr[0].subjects) || c.subjects;
       const h1 = h('tr', {}, th('id', 'Nömrə'), th('name', 'Ad'), h('th', { rowspan: 2 }, 'Var.'), flOn() ? h('th', { rowspan: 2, title: 'Şagirdin vərəqdə seçdiyi xarici dil' }, 'Dil') : null);
       const h2 = h('tr', {});
       for (let s = 0; s < NS; s++) {
-        h1.append(h('th', { class: 'grp', colspan: 5 }, c.subjects[s].name + ' (×' + String(c.subjects[s].coef).replace('.', ',') + ')'));
+        h1.append(h('th', { class: 'grp', colspan: 5 }, sj[s].name + ' (×' + String(sj[s].coef).replace('.', ',') + ')'));
         ['Düz', 'Yan.', 'Kod', 'Yaz.', 'Bal'].forEach((x, i) => h2.append(h('th', { class: 'n' + (i === 0 ? ' gl' : ''), title: [tTotal() ? 'Düz qapalı cavab sayı + doğru/yanlış tapşırıqlarının balı' : 'Düz qapalı cavab sayı', 'Yanlış qapalı cavab sayı', 'Düz kodlaşdırılan cavab sayı', eTotal() ? 'Yazılı tapşırıqların xalı + esse balı' : 'Yazılı tapşırıqların xalı', 'Fənnin nisbi balı (0–100) əmsala vurulmuş'][i] }, x)));
       }
       h1.append(th('total', 'Cəmi', 'n gl'), th('prob', 'Vəziyyət'), h('th', { rowspan: 2 }, 'Vərəq'));
@@ -4713,7 +4793,7 @@ function viewResults() {
         const tr = h('tr', { class: 'clk', onclick: e => { if (e.target.closest('button')) return; if (r.p1 || r.p2) openEditor((r.p1 || r.p2).uid); else openWritten(); } },
           h('td', {}, r.id), h('td', {}, r.name, grouped ? null : grpTag(r)), h('td', {}, r.variant || '—'), flOn() ? h('td', {}, flName(r.lang)) : null);
         r.sc.subj.forEach((x, si) => {
-          const S = c.subjects[si];
+          const S = r.subjects[si];
           tr.append(h('td', { class: 'n gl' }, r.p1 && S.rows ? fmtW(x.D + x.Tp) : '—'), h('td', { class: 'n' }, r.p1 && S.nC ? x.Y : '—'), h('td', { class: 'n' }, r.pc && S.nK ? x.K : '—'), h('td', { class: 'n' }, (r.hasW && S.nW) || (r.hasE && S.nE) ? fmtW(x.Wp + x.Ep) : '—'),
             h('td', { class: 'n', style: { fontWeight: 600 } }, r.sc.hasKey ? fmt(x.weighted) : '—'));
         });
@@ -4847,7 +4927,19 @@ async function exportXlsx(all) {
   /* Qrupu olan şagirdlər qrupa görə (sonra nömrəyə görə) qruplaşdırılır; qrupsuzlar axırda, köhnə kimi nömrəyə görə */
   const sorted = all.slice().sort((a, b) => { const ga = grpKeyOf(a), gb = grpKeyOf(b); if (!!ga !== !!gb) return ga ? -1 : 1; return (ga.localeCompare(gb, 'az') || a.id.localeCompare(b.id)); });
   const rows = [head];
+  const colN = head.length;
+  let lastGrpKey = undefined;
   for (const r of sorted) {
+    if (qpOn()) {
+      const gk = grpKeyOf(r);
+      if (gk !== lastGrpKey) {
+        lastGrpKey = gk;
+        const qd = qpDef(r.qp);
+        const div = new Array(colN).fill('');
+        div[0] = H((qd ? qd.label + ' — ' : '') + (gk || 'Qrupsuz') + (qd ? ': ' + r.subjects.map(s => s.name + ' (' + String(s.coef).replace('.', ',') + ')').join(', ') : (r.qp ? '' : ' (profil tapılmadı)')));
+        rows.push(div);
+      }
+    }
     const row = [r.id].concat(nameRow(r), [r.variant || ''], xF ? [flCell(r)] : []);
     r.sc.subj.forEach((x, si) => {
       const S = SJL[si];
@@ -4936,13 +5028,16 @@ async function exportGroupsPdf(all) {
   const marginX = 14, bottom = 284;
   const colW = { id: 16, nm: 60, vr: 14, tot: 18 };
   const subjW = Math.max(14, (PWl - 2 * marginX - colW.id - colW.nm - colW.vr - colW.tot) / NSl);
-  const cols = [{ k: 'id', label: 'Nömrə', w: colW.id }, { k: 'nm', label: 'Ad', w: colW.nm }, { k: 'vr', label: 'Var.', w: colW.vr }]
-    .concat(SJL.map((s, i) => ({ k: 's' + i, label: s.name, w: subjW })), [{ k: 'tot', label: 'Cəmi', w: colW.tot }]);
+  const colsFor = sj => [{ k: 'id', label: 'Nömrə', w: colW.id }, { k: 'nm', label: 'Ad', w: colW.nm }, { k: 'vr', label: 'Var.', w: colW.vr }]
+    .concat(sj.map((s, i) => ({ k: 's' + i, label: s.name, w: subjW })), [{ k: 'tot', label: 'Cəmi', w: colW.tot }]);
   const tableTop = 34, rowH = 6.2;
   const rowsPerPage = Math.max(5, Math.floor((bottom - tableTop) / rowH));
   const lbl = sinifQrupLabel(c);
   const pages = [];
   for (const g of groups) {
+    const sj = (g.items[0] && g.items[0].subjects) || SJL;
+    const cols = colsFor(sj);
+    const qd = qpOn() && g.items[0] ? qpDef(g.items[0].qp) : null;
     const totals = g.items.filter(r => r.sc.hasKey).map(r => r.sc.total);
     const avg = totals.length ? totals.reduce((a, b) => a + b, 0) / totals.length : null;
     const pageCount = Math.max(1, Math.ceil(g.items.length / rowsPerPage));
@@ -4954,7 +5049,7 @@ async function exportGroupsPdf(all) {
       ctx.save(); ctx.scale(11.811, 11.811);
       pdfDrawText(ctx, marginX, 11, 4, c.name || 'Blok imtahanı', { b: 1, max: PWl - 2 * marginX });
       if (lbl) pdfDrawText(ctx, marginX, 16.2, 2.6, lbl, { gray: 1, max: PWl - 2 * marginX });
-      pdfDrawText(ctx, marginX, 25.5, 3.4, g.label + ' (' + g.items.length + ' şagird' + (avg != null ? ', orta ' + fmt(avg) : '') + ')' + (pageCount > 1 ? ' — səhifə ' + (p + 1) + '/' + pageCount : ''), { b: 1, max: PWl - 2 * marginX });
+      pdfDrawText(ctx, marginX, 25.5, 3.4, (qd ? qd.label + ' · ' : '') + g.label + ' (' + g.items.length + ' şagird' + (avg != null ? ', orta ' + fmt(avg) : '') + ')' + (pageCount > 1 ? ' — səhifə ' + (p + 1) + '/' + pageCount : ''), { b: 1, max: PWl - 2 * marginX });
       let x = marginX;
       cols.forEach(cc => { pdfDrawText(ctx, x + 1.2, tableTop - 1.6, 2.3, cc.label, { b: 1, max: cc.w - 2 }); x += cc.w; });
       ctx.strokeStyle = '#111'; ctx.lineWidth = 0.35;

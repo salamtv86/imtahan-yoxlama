@@ -2068,6 +2068,14 @@ function ensureKey(v) { if (!state.cfg.keys[v]) state.cfg.keys[v] = O.emptyKey(s
 const flOn = () => !!state.cfg.fl.on;
 const flName = l => (l === 0 || l === 1) ? state.cfg.fl.n[l] : '—';
 const keyHas = k => k.closed.some(r => r.some(x => x >= 0)) || k.coded.some(r => r.some(x => String(x).trim() !== '')) || (k.tf || []).some(r => r.some(b => b.some(x => x >= 0)));
+/* yazılı (açıq) sualların istinad cavabı: K.wref[s][t] — yalnız qeyd üçün, balı təsir etmir. emptyKey-ə bağlı deyil,
+   ilk toxunuşda tənbəl yaradılır/uzadılır, ona görə köhnə saxlanmış açarlarda bu sahə olmasa belə problem yaranmır. */
+function wrefArr(K, s, nW) {
+  if (!Array.isArray(K.wref)) K.wref = [];
+  const old = Array.isArray(K.wref[s]) ? K.wref[s] : [];
+  if (old.length !== nW) K.wref[s] = range(nW).map((_, t) => old[t] || '');
+  return K.wref[s];
+}
 function keyFilled(v) {
   const k = state.cfg.keys[v]; if (!k) return false;
   return keyHas(k) || (flOn() && !!k.alt && keyHas(k.alt));
@@ -2086,7 +2094,11 @@ function langOfScan(sc) {
   const p1 = state.scans.find(x => x.ok && !x.dup && x.page === 1 && x.id && x.id === sc.id);
   return p1 ? p1.lang : null;
 }
-const effKeyOf = sc => O.effKey(state.cfg, sc.variant, langOfScan(sc));
+/* bu skanın şagirdi hansı qrup-profilinə düşür (profil rejimi aktivdirsə) — açar və fənn adları üçün ortaq */
+function effProfOf(sc) { return qpOn() ? qpProfileIdFor(cardInfo(canonId(sc.id))) : null; }
+const effKeyOf = sc => { const pid = effProfOf(sc); return O.effKey(pid ? effCfgFor(pid) : state.cfg, sc.variant, langOfScan(sc)); };
+/* bu skanın şagirdi üçün düzgün fənn adları (profil aktivdirsə, həmin profilin adları, əks halda qlobal adlar) */
+const effNamesOf = sc => { const pid = effProfOf(sc); return (pid ? effCfgFor(pid) : state.cfg).subjects.map(s => s.name); };
 function filledVariants() { return varList().filter(keyFilled); }
 
 /* ---------- şagirdlər və nəticələr ---------- */
@@ -2673,13 +2685,20 @@ function viewSetup() {
       h('input', { type: 'text', class: 'mono tfk', maxlength: 8, value: O.tfKeyToStr(K.tf[s][t]).replace(/^-+$/, ''), placeholder: 'DYYD', autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false',
         oninput: e => { K.tf[s][t] = O.parseTfKey(e.target.value).arr; tfUpd(); save(); } })))) : null;
     if (S.nT) tfUpd();
+    const wref = S.nW ? h('div', { class: 'codedkeys' }, range(S.nW).map(t => {
+      const arr = wrefArr(K, s, S.nW);
+      return h('div', {}, h('label', { class: 'f' }, S.numW[t] + '-ci'),
+        h('input', { type: 'text', value: arr[t], placeholder: 'istinad cavab (qeyd üçün)', autocomplete: 'off', spellcheck: 'false',
+          oninput: e => { wrefArr(K, s, S.nW)[t] = e.target.value; save(); } }));
+    })) : null;
     keyCard.append(h('div', { class: 'keyrow' },
       h('div', { class: 'nm' }, title),
       h('div', {},
         S.nC ? [h('label', { class: 'f' }, 'Qapalı cavablar (' + S.nC + ' hərf, boşluqsuz)'), inp, st] : null,
         S.nT ? [h('label', { class: 'f', style: { marginTop: '10px' } }, 'Doğru/yanlış tapşırıqları: hər tapşırıq üçün 4 hərf, 1, 2, 3, 4 bəndlərinin sırası ilə (D = doğru, Y = yanlış, məs.: DYYD)'), tfKeys, tfSt] : null,
         S.nK ? [h('label', { class: 'f', style: { marginTop: '10px' } }, isDim() ? 'Kodlaşdırılan cavablar: rəqəm və ya vergüllü (12, 2,5); uyğunluq tapşırığında hər mövqe üçün bir hərf (A–E, məs.: BDA) — bir mövqenin bir neçə düzgün hərfi varsa, o mövqeni vergüllə ayırıb yazın (məs. AE,B,D). Mənbədə bütün mövqələr verilməyibsə, sadəcə olanları yaz (məs. 4 mövqəli tapşırıqda 3-ü məlumdursa: 1B 2D 3C və ya B,D,C) — qalan mövqe hesaba qatılmır, hər cavab düzgün sayılır' : 'Kodlaşdırılan cavablar (rəqəm, mənfi və ya vergüllü: 12, -3, 2,5)'), coded] : null,
-        !S.nC && !S.nK && !S.nT ? h('div', { class: 'small muted' }, 'Bu fənndə qapalı və ya kodlaşdırılan tapşırıq yoxdur (yalnız yazılı).') : null)));
+        S.nW ? [h('label', { class: 'f', style: { marginTop: '10px' } }, 'Yazılı (açıq) sualların istinad cavabı — sadəcə qeyd üçün, bal avtomatik hesablanmır (yazılı balı «Nəticələr»də əllə verirsiniz); yazsanız, o balı verərkən görünəcək'), wref] : null,
+        !S.nC && !S.nK && !S.nT && !S.nW ? h('div', { class: 'small muted' }, 'Bu fənndə heç bir tapşırıq yoxdur.') : null)));
   }
   const km = state.keyMsg;
   const keyMsg = h('div', { class: km ? 'note small ' + (km.ok ? 'ok' : 'err') : 'small', style: { marginTop: '10px' } }, km ? km.text : '');
@@ -3123,11 +3142,14 @@ function openEditor(uid) {
     return { el, cur };
   }
   function appendScoreCards() {
+    const nmArr = effNamesOf(sc);
     if (wTotal() > 0) {
       const wr = h('div', { class: 'cols3' });
       const effW = effWritten(canonId(sc.id), sc.page === 1 ? sc : undefined, sc.page === 2 ? sc : undefined);
+      const wkey = effKeyOf(sc);
       for (let s = 0; s < NS; s++) {
         const S = c.subjects[s];
+        const wref = wkey && wkey.wref && wkey.wref[s] ? wkey.wref[s] : null;
         const sels = range(S.nW).map(t => h('select', { class: 'sm', onchange: e => {
             const id = canonId(sc.id);
             if (!id) { toast('Əvvəlcə şagird nömrəsini (' + idLen() + ' rəqəm) düzgün yazın'); e.target.value = effW[s][t] < 0 ? '' : String(effW[s][t]); return; }
@@ -3135,9 +3157,9 @@ function openEditor(uid) {
             setWritten(id, s, t, effW[s][t]); touch();
           } },
           h('option', { value: '' }, '—'), O.WVALS.map(v => h('option', { value: v, selected: effW[s][t] === v }, WLBL[v]))));
-        wr.append(h('div', {}, h('b', {}, S.name), S.nW ? h('div', { class: 'row', style: { marginTop: '4px' } }, sels.map((x, t) => h('div', {}, h('label', { class: 'f' }, S.numW[t] + '-ci'), x))) : h('div', { class: 'small muted' }, 'Yazılı tapşırıq yoxdur')));
+        wr.append(h('div', {}, h('b', {}, nmArr[s]), S.nW ? h('div', { class: 'row', style: { marginTop: '4px' } }, sels.map((x, t) => h('div', {}, h('label', { class: 'f' }, S.numW[t] + '-ci' + (wref && wref[t] ? ' · ' + wref[t] : '')), x))) : h('div', { class: 'small muted' }, 'Yazılı tapşırıq yoxdur')));
       }
-      form.append(h('div', { class: 'card' }, h('h3', { style: { marginTop: 0 } }, 'Yazılı tapşırıqların balı'), h('p', { class: 'small muted', style: { margin: '0 0 8px' } }, 'Markerin verdiyi bal: 0, ⅓, ½, ⅔ və ya 1. Boş qalan tapşırıq 0 bal sayılır, amma nəticələrdə «yazılı?» qeydi qalır. Çoxlu şagird üçün «Nəticələr» bölməsindəki sürətli daxiletmədən istifadə edin.' + (O.scoreBlock2(c) ? ' Ballar vərəqin 2-ci səhifəsindəki «Yoxlayıcı üçün» dairələrindən oxunur; burada dəyişsəniz, bu şagirdin ballarını sayt əl ilə daxil edilmiş kimi saxlayır.' : '')), wr));
+      form.append(h('div', { class: 'card' }, h('h3', { style: { marginTop: 0 } }, 'Yazılı tapşırıqların balı'), h('p', { class: 'small muted', style: { margin: '0 0 8px' } }, 'Markerin verdiyi bal: 0, ⅓, ½, ⅔ və ya 1. Boş qalan tapşırıq 0 bal sayılır, amma nəticələrdə «yazılı?» qeydi qalır. Çoxlu şagird üçün «Nəticələr» bölməsindəki sürətli daxiletmədən istifadə edin.' + (wkey && wkey.wref && wkey.wref.some(r => r.some(x => x)) ? ' Sualın yanındakı «·»-dan sonrakı mətn Açar bölməsində yazdığınız istinad cavabdır.' : '') + (O.scoreBlock2(c) ? ' Ballar vərəqin 2-ci səhifəsindəki «Yoxlayıcı üçün» dairələrindən oxunur; burada dəyişsəniz, bu şagirdin ballarını sayt əl ilə daxil edilmiş kimi saxlayır.' : '')), wr));
     }
     if (eTotal() > 0) {
       const er = h('div', { class: 'cols3' });
@@ -3152,13 +3174,14 @@ function openEditor(uid) {
             setEssay(id, s, t, effE[s][t]); touch();
           } },
           h('option', { value: '' }, '—'), range(EMAXH() + 1).map(v => h('option', { value: v, selected: effE[s][t] === v }, fmtE(v)))));
-        er.append(h('div', {}, h('b', {}, S.name), h('div', { class: 'row', style: { marginTop: '4px' } }, sels.map((x, t) => h('div', {}, h('label', { class: 'f' }, S.numE[t] + '-ci'), x)))));
+        er.append(h('div', {}, h('b', {}, nmArr[s]), h('div', { class: 'row', style: { marginTop: '4px' } }, sels.map((x, t) => h('div', {}, h('label', { class: 'f' }, S.numE[t] + '-ci'), x)))));
       }
       form.append(h('div', { class: 'card' }, h('h3', { style: { marginTop: 0 } }, 'Esse balı'), h('p', { class: 'small muted', style: { margin: '0 0 8px' } }, 'Müəllimin verdiyi bal: 0-dan ' + fmtE(EMAXH()) + '-ə qədər, yarım bal da olar. Boş qalan esse 0 bal sayılır, amma nəticələrdə «esse?» qeydi qalır. Çoxlu şagird üçün «Nəticələr» bölməsindəki sürətli daxiletmədən istifadə edin.'), er));
     }
   }
   if (sc.page === 1) {
     const cols = h('div', { class: 'cols3 adjgrid' });
+    const nmArr1 = effNamesOf(sc);
     for (let s = 0; s < NS; s++) {
       const S = c.subjects[s];
       const tb = h('table', { class: 'ce' });
@@ -3209,8 +3232,8 @@ function openEditor(uid) {
           info.textContent = (r ? '· ' + r.c + '/' + O.TFN + ' düz → ' + String(r.pts).replace('.', ',') + ' bal' : '') + (av != null ? ' · düzəliş: ' + fmtW(av) + ' bal' : '');
         }
       });
-      const nameEl = h('b', {}, S.name);
-      if (s === 0 && flOn()) paints.push(() => { nameEl.textContent = S.name + ' — ' + (sc.lang === 0 || sc.lang === 1 ? c.fl.n[sc.lang] : 'dil seçilməyib'); });
+      const nameEl = h('b', {}, nmArr1[s]);
+      if (s === 0 && flOn()) paints.push(() => { nameEl.textContent = nmArr1[s] + ' — ' + (sc.lang === 0 || sc.lang === 1 ? c.fl.n[sc.lang] : 'dil seçilməyib'); });
       cols.append(h('div', {}, nameEl, S.rows ? tb : h('div', { class: 'small muted' }, 'Qapalı tapşırıq yoxdur')));
     }
     form.append(h('div', { class: 'card' }, h('h3', { style: { marginTop: 0 } }, tTotal() ? 'Qapalı və doğru/yanlış cavablar' : 'Qapalı cavablar'), h('p', { class: 'small muted', style: { margin: '0 0 8px' } }, 'Yaşıl: düz, qırmızı: səhv, yaşıl haşiyə: düzgün cavab (şagird fərqli işarələyibsə). Sarı sətir: 2+ işarə. Düyməyə basaraq cavabı düzəldin; eyni düyməyə təkrar basmaq cavabı boş edir.' + (tTotal() ? ' Doğru/yanlış bəndləri 1, 2, 3, 4 ilə işarələnir: D = doğru, Y = yanlış.' : '') + ' Sualın yanındakı «düzəliş» seçimi həmin suala əllə bal verir və avtomatik nəticənin əvəzinə keçir («—» = avtomatik).'), cols));
@@ -3242,13 +3265,14 @@ function openEditor(uid) {
             m.textContent = !keyShown ? '' : (ok ? '✓' : (ans ? '✗ ' + keyShown : '— ' + keyShown)); m.style.color = ok ? '#17803f' : '#c0332b';
           });
         });
-        colsK.append(h('div', {}, h('b', {}, S.name), h('div', { class: 'cinp', style: { marginTop: '4px' } }, inps), h('div', { class: 'cinp', style: { marginTop: '2px' } }, marks.map(m => h('div', {}, m))), h('div', { class: 'adjcap' }, 'Bal düzəlişi (— = avtomatik):'), h('div', { class: 'cinp adjrow', style: { marginTop: '2px' } }, adjs.map(a => h('div', {}, a.el)))));
+        colsK.append(h('div', {}, h('b', {}, nmArr1[s]), h('div', { class: 'cinp', style: { marginTop: '4px' } }, inps), h('div', { class: 'cinp', style: { marginTop: '2px' } }, marks.map(m => h('div', {}, m))), h('div', { class: 'adjcap' }, 'Bal düzəlişi (— = avtomatik):'), h('div', { class: 'cinp adjrow', style: { marginTop: '2px' } }, adjs.map(a => h('div', {}, a.el)))));
       }
       form.append(h('div', { class: 'card' }, h('h3', { style: { marginTop: 0 } }, 'Kodlaşdırılan və uyğunluq cavabları'), h('p', { class: 'small muted', style: { margin: '0 0 8px' } }, 'Sayt dairələrdən oxuduğu cavabı göstərir: rəqəmli cavablar (məs.: 12 və ya 2,5) və uyğunluq tapşırığında sütunlar üzrə hərflər (məs.: BDA). Səhvdirsə düzəldin. «✗» yanında düzgün cavab yazılır. «Düzəliş» seçimi həmin suala əllə bal verir.'), colsK));
     }
     appendScoreCards();
   } else {
     const cols = h('div', { class: 'stack' });
+    const nmArr2 = effNamesOf(sc);
     for (let s = 0; s < NS; s++) {
       const S = c.subjects[s];
       if (!S.nK) continue;
@@ -3271,7 +3295,7 @@ function openEditor(uid) {
           m.textContent = !keyShown ? '' : (ok ? '✓' : (ans ? '✗ ' + keyShown : '— ' + keyShown)); m.style.color = ok ? '#17803f' : '#c0332b';
         });
       });
-      cols.append(h('div', {}, h('b', {}, S.name), h('div', { class: 'cinp', style: { marginTop: '4px' } }, inps), h('div', { class: 'cinp', style: { marginTop: '2px' } }, marks.map(m => h('div', {}, m))), h('div', { class: 'adjcap' }, 'Bal düzəlişi (— = avtomatik):'), h('div', { class: 'cinp adjrow', style: { marginTop: '2px' } }, adjs.map(a => h('div', {}, a.el)))));
+      cols.append(h('div', {}, h('b', {}, nmArr2[s]), h('div', { class: 'cinp', style: { marginTop: '4px' } }, inps), h('div', { class: 'cinp', style: { marginTop: '2px' } }, marks.map(m => h('div', {}, m))), h('div', { class: 'adjcap' }, 'Bal düzəlişi (— = avtomatik):'), h('div', { class: 'cinp adjrow', style: { marginTop: '2px' } }, adjs.map(a => h('div', {}, a.el)))));
     }
     form.append(h('div', { class: 'card' }, h('h3', { style: { marginTop: 0 } }, 'Kodlaşdırılan cavablar'), h('p', { class: 'small muted', style: { margin: '0 0 8px' } }, 'Sayt dairələrdən oxuduğu cavabı göstərir (məs.: 12, -3, 2,5). Səhvdirsə düzəldin. «✗» yanında düzgün cavab yazılır. Aşağıdakı «düzəliş» seçimi həmin suala əllə bal verir və avtomatik nəticənin əvəzinə keçir («—» = avtomatik).'), cols));
     if (O.scoreBlock2(c)) appendScoreCards();
